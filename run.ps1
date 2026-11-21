@@ -43,7 +43,10 @@ Set-Location $PSScriptRoot
 #
 # The sibling `Fuaran-Program` launcher shipped the first half and returned a green `exit
 # $null` having built and tested nothing. Seeding it costs one line and removes the class.
-$LASTEXITCODE = 0
+# `global:` is load-bearing: a plain assignment makes a script-scope copy, and when this file
+# is run as `.\run.ps1` or `& ./run.ps1` every later check reads that copy and never the code
+# a native command set, so a failed stage reads as passed.
+$global:LASTEXITCODE = 0
 
 function Write-Skip($msg) { Write-Host "SKIP: $msg" -ForegroundColor Yellow }
 function Write-Step($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
@@ -102,12 +105,12 @@ else {
 # and same reasoning as the header check above — a text comparison needing no
 # toolchain, so a box with none still answers the question it CAN answer.
 Write-Step "corpus pin drift"
-$LASTEXITCODE = 0
+$global:LASTEXITCODE = 0
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot "dev-scripts/corpus-pin.ps1")
 if ($LASTEXITCODE -eq 2) {
     Write-Skip "the corpus has moved past the pin (above). Adopting it is a deliberate change-set, not a sweep."
 }
-$LASTEXITCODE = 0
+$global:LASTEXITCODE = 0
 
 # ── Toolchain presence ────────────────────────────────────────────────────────
 $swift = Get-Command swift -ErrorAction SilentlyContinue
@@ -166,8 +169,8 @@ if (-not $env:FUARAN_RS_STATICLIB_DIR) {
         # (the catch below swallows that), in which case $LASTEXITCODE still holds whatever
         # the vcvars import or vswhere probe left — and the check would then report a cargo
         # failure that never happened, or miss one that did.
-        $LASTEXITCODE = 0
-        try { & cargo build } catch { $LASTEXITCODE = 1 }
+        $global:LASTEXITCODE = 0
+        try { & cargo build } catch { $global:LASTEXITCODE = 1 }
         Pop-Location
         # BEST-EFFORT, deliberately: this leg only ENABLES the C-ABI session tests. Its
         # failure is reported and skipped, never fatal — unlike `swift build` / `swift test`

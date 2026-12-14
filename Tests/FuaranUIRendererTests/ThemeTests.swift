@@ -11,12 +11,12 @@
 
 import XCTest
 
+@testable import FuaranUI
+@testable import FuaranUIRenderer
+
 #if canImport(SwiftUI)
 
-  import FuaranUI
   import SwiftUI
-
-  @testable import FuaranUIRenderer
 
   final class ThemeTests: XCTestCase {
     func testLightAndDarkTonesDifferPerToken() {

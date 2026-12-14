@@ -174,7 +174,7 @@ final class PlatformBaselineVocabularyTests: XCTestCase {
       {"id":"e","kind":{"$type":"Embed","src":{"$type":"Static","value":"http://player.example/x"},"title":"T"}}
       """#
     guard case .embed(let spec) = try node(json).kind else { return XCTFail("expected .embed") }
-    XCTAssertEqual(spec.src.literalString, "http://player.example/x")
+    XCTAssertEqual(spec.src?.literalString, "http://player.example/x")
     guard case .rejected = spec.sanitizedSrc else {
       return XCTFail("…and the accessor still refuses it, which is where the floor lives")
     }

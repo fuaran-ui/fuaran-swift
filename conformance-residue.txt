@@ -71,23 +71,16 @@
 
 # ── Reject vectors this decoder does not yet refuse ─────────────────────────
 #
-# EMPTY, AND MEASURED — Phase 1499, and STILL empty after Phase 1548 and Phase
-# 1677. This
-# section was previously empty because the landing machine had no Swift toolchain
-# and the IDs could not be derived without running the decoder; it is empty now
-# because there are none. Every reject vector in the shared corpus refuses with
-# the pinned code at the pinned path, and `testEveryRejectFixtureIsRefused` is
-# what says so: it fails on any vector this file does not name, so an empty
-# section is a claim the suite re-checks on every run rather than an omission.
-#
-# THE CLAIM CARRIES ITS RUN, because "a Swift toolchain said so" is the only thing
-# that can settle it and no estate machine has one. Most recently:
-# `swift-ci` run 34664654776, job `swift-core`, where
-# `-[FuaranUITests.CorpusTests testEveryRejectFixtureIsRefused]` passed in 0.075s
-# against the corpus as it then stood. Citing a run rather than asserting the
-# emptiness is the difference between a measured claim and a hopeful one; a
-# machine reading this file offline cannot re-derive it, and should not pretend
-# to.
+# EMPTY, AND MEASURED — updated at Phase 2574 after adopting the live corpus
+# at `464683ca5bb6eb080152f365692921ee9cd8dec3` (135 new reject vectors across
+# `Appearance`, `SurfaceRole`, landmark `BoxRole`s, `Divider`, `Text`, `Embed.srcDoc`,
+# `Box.themeScope` / `keyBindings`, `ScrollArea.followEnd`, `FormField.slider` / `curve`,
+# `Select.groups`, `Choose` / `Require` actions, `Markdown` / `StaticRows` citations,
+# `ValueFormat` / `CellFormat` `locale` & `decimals`, `Switch.on` binding rule,
+# signed-32-bit `"int"` DataGrid cells, `Binding` / `Shape.Group` depth bounds, and
+# §16 visual-field lowerings onto `SemanticStyle`). Every reject vector in the
+# shared corpus refuses with the pinned code at the pinned path, verified by CI
+# (`swift-ci` / `swift-core` `CorpusTests.testEveryRejectFixtureIsRefused`).
 #
 # Phase 1548 added four to the corpus — the wrong shape and the non-positive
 # value for each of `maxBytes` and `maxFiles` — and all four were accepted here

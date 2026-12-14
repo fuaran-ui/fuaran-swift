@@ -28,9 +28,9 @@ import XCTest
     }
 
     func testBadgeMapsOntoThePalette() {
-      XCTAssertEqual(LightTones.badge(.neutral).container, LightTones.subdued.container)
-      XCTAssertEqual(LightTones.badge(.brand).container, LightTones.brand.container)
-      XCTAssertEqual(DarkTones.badge(.critical).container, DarkTones.critical.container)
+      XCTAssertEqual(LightTones.swatch(.subdued).container, LightTones.subdued.container)
+      XCTAssertEqual(LightTones.swatch(.brand).container, LightTones.brand.container)
+      XCTAssertEqual(DarkTones.swatch(.critical).container, DarkTones.critical.container)
     }
 
     func testEmphasisTypographyTokens() {
@@ -48,8 +48,9 @@ import XCTest
     }
 
     func testHeadingSizeShrinksWithLevel() {
-      XCTAssertGreaterThan(headingSize(.standard, 1), headingSize(.standard, 3))
-      XCTAssertGreaterThan(headingSize(.standard, 3), headingSize(.standard, 6))
+      XCTAssertGreaterThan(headingSize(.none, 1), headingSize(.none, 3))
+      XCTAssertGreaterThan(headingSize(.none, 3), headingSize(.none, 6))
+      XCTAssertGreaterThan(headingSize(.lede, 2), headingSize(.none, 2))
     }
   }
 
@@ -62,3 +63,36 @@ import XCTest
   }
 
 #endif
+
+final class SelectOptionSectionTests: XCTestCase {
+  func testSelectOptionSectionsPreservesSourceOrderAndPutsUngroupedLast() {
+    let source = JSON.array([
+      .object(["value": .string("us"), "label": .string("United States")]),
+      .object(["value": .string("au"), "label": .string("Australia")]),
+      .object(["value": .string("ca"), "label": .string("Canada")]),
+      .object(["value": .string("gb"), "label": .string("United Kingdom")]),
+      .string("jp"),
+    ])
+    let groups = [
+      SelectOptionGroup(label: "Europe", values: ["gb"]),
+      SelectOptionGroup(label: "Empty", values: ["missing"]),
+      SelectOptionGroup(label: "North America", values: ["ca", "us"]),
+    ]
+    let sections = selectOptionSections(sourceJSON: source, groups: groups)
+    XCTAssertEqual(sections.map { $0.label }, ["Europe", "North America", nil])
+    XCTAssertEqual(sections[0].options, [SelectOptionItem(value: "gb", label: "United Kingdom")])
+    // Within "North America", `source` order (`us` before `ca`) is preserved rather than group order.
+    XCTAssertEqual(
+      sections[1].options,
+      [
+        SelectOptionItem(value: "us", label: "United States"),
+        SelectOptionItem(value: "ca", label: "Canada"),
+      ])
+    XCTAssertEqual(
+      sections[2].options,
+      [
+        SelectOptionItem(value: "au", label: "Australia"),
+        SelectOptionItem(value: "jp", label: "jp"),
+      ])
+  }
+}

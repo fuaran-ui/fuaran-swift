@@ -248,6 +248,12 @@ jobs:
           repository: Fuaran-Core/fuaran-core-rs
           path: fuaran-core-rs
 
+      - name: Checkout fuaran-program-rs (Program's generic core fuaran-rs depends on)
+        uses: actions/checkout@v4
+        with:
+          repository: Fuaran-Core/fuaran-program-rs
+          path: fuaran-program-rs
+
       # Same 2026-07-27 corpus-repo split as the `swift` job above.
       # ── The corpus is PINNED (Phase 1703) ──────────────────────────────────
       # `corpus-pin.json` records the one corpus revision this repository's gates

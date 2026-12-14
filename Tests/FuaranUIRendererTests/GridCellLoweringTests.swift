@@ -91,9 +91,10 @@ final class GridCellLoweringTests: XCTestCase {
   // ── CellFormat ─────────────────────────────────────────────────────────────
 
   func testFormatsApplyToNumericText() {
-    XCTAssertEqual(formatCellValue("1234.5", .currency(code: "GBP")), "GBP 1234.50")
-    XCTAssertEqual(formatCellValue("0.07", .percent(decimals: 0)), "7%")
-    XCTAssertEqual(formatCellValue("3.14159", .number(decimals: 2)), "3.14")
+    XCTAssertEqual(
+      formatCellValue("1234.5", .currency(code: "GBP", decimals: nil, locale: nil)), "GBP 1234.50")
+    XCTAssertEqual(formatCellValue("0.07", .percent(decimals: 0, locale: nil)), "7%")
+    XCTAssertEqual(formatCellValue("3.14159", .number(decimals: 2, locale: nil)), "3.14")
   }
 
   /// The locale-invariance golden (Phase 1541), shared with the sibling Kotlin
@@ -109,8 +110,9 @@ final class GridCellLoweringTests: XCTestCase {
   /// has to spell the same intent as `Locale.ROOT`, where the platform default
   /// runs the other way.
   func testNumericFormattingIsLocaleInvariant() {
-    XCTAssertEqual(formatCellValue("1234.5", .currency(code: "GBP")), "GBP 1234.50")
-    XCTAssertEqual(formatCellValue("0.125", .percent(decimals: 1)), "12.5%")
+    XCTAssertEqual(
+      formatCellValue("1234.5", .currency(code: "GBP", decimals: nil, locale: nil)), "GBP 1234.50")
+    XCTAssertEqual(formatCellValue("0.125", .percent(decimals: 1, locale: nil)), "12.5%")
     XCTAssertEqual(formatCellValue("12.3456", .significantDigits(digits: 3)), "12.3")
     // The clock spelling is the same claim at a different call site: `%02d` under
     // a locale with its own digit shapes must still be ASCII digits and colons.
@@ -120,8 +122,9 @@ final class GridCellLoweringTests: XCTestCase {
   func testNonNumericTextIsLeftAlone() {
     // A currency format over a string cell must not mangle it — the format is a
     // numeric rendering, and there is no number here.
-    XCTAssertEqual(formatCellValue("Delayed", .currency(code: "GBP")), "Delayed")
-    XCTAssertEqual(formatCellValue("", .number(decimals: 2)), "")
+    XCTAssertEqual(
+      formatCellValue("Delayed", .currency(code: "GBP", decimals: nil, locale: nil)), "Delayed")
+    XCTAssertEqual(formatCellValue("", .number(decimals: 2, locale: nil)), "")
   }
 
   // ── The rows channel ───────────────────────────────────────────────────────

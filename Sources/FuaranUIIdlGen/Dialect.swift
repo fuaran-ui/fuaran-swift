@@ -152,17 +152,8 @@ let dialect: [DialectEntry] =
       "the role token is carried as its string; the projection maps known tokens and reports the rest"
     ),
     entry(
-      .fieldType("record SelectOption.label", "TextSource"),
-      "an option's label decodes through the bare-string `TextSource` canonical form"),
-    entry(
-      .fieldType("record MapMarker.label", "TextSource"),
-      "a marker's label decodes through the bare-string `TextSource` canonical form"),
-    entry(
       .fieldType("kind Custom.exposedNodeIds", "[String]"),
       "total: an absent list and an empty one denote the same document"),
-    entry(
-      .fieldType("kind Select.multiple", "Bool"),
-      "total: absent means a single select, so `false` is a default, not a third state"),
     entry(
       .fieldType("kind FragmentRef.args", "[FragmentArgEntry]"),
       "the map is held as entries in key order, so decode order and refusal order are the document's"
@@ -294,10 +285,10 @@ let dialect: [DialectEntry] =
         ]),
       "the public initialiser's order"),
     entry(
-      .order("kind Drawing", ["viewBox", "shapes", "style", "title", "description"]),
+      .order("kind Drawing", ["viewBox", "shapes", "style", "title", "description", "handles", "manipulation"]),
       "the public initialiser's order"),
     entry(
-      .order("kind Embed", ["src", "title", "permissions", "aspectRatio"]),
+      .order("kind Embed", ["src", "title", "permissions", "aspectRatio", "srcDoc"]),
       "the public initialiser's order"),
     entry(
       .order("kind Media", ["kind", "label", "src", "controls", "loop", "tracks", "transcript"]),
@@ -325,6 +316,7 @@ let dialect: [DialectEntry] =
 private let formFieldValueTotal: [DialectEntry] = [
   "Text", "Number", "Checkbox", "Toggle", "Choice", "TextArea", "RangedNumber", "Range",
   "SegmentedChoice", "DateTime", "DateTimeRange", "Combobox", "Rating", "Color", "Tokens",
+  "Slider", "Curve",
 ].map {
   entry(
     .fieldType("union FormFieldKind.\($0).value", "Binding"),

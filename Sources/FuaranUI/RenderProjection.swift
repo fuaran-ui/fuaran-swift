@@ -251,16 +251,42 @@ enum Decode {
       ["Positive": .success, "Danger": .critical, "Negative": .critical, "Neutral": .default])
   }
 
-  static func badgeVariant(_ path: String, _ j: JSON) throws -> BadgeVariant {
-    try bareEnumAliased(path, j, "BadgeVariant", ["Default": .neutral, "Danger": .critical])
+  static func legacyBadgeVariant(_ path: String, _ j: JSON) throws -> ToneVariant {
+    let s = try string(path, j)
+    switch s {
+    case "Neutral", "Default": return .subdued
+    case "Brand": return .brand
+    case "Success", "Positive": return .success
+    case "Warning": return .warning
+    case "Critical", "Danger", "Negative": return .critical
+    case "Info": return .info
+    default:
+      throw unknownEnumCase(path, s, "Neutral | Brand | Success | Warning | Critical | Info")
+    }
   }
 
-  static func buttonVariant(_ path: String, _ j: JSON) throws -> ButtonVariant {
-    try bareEnumAliased(path, j, "ButtonVariant", ["Danger": .destructive])
+  static func legacyButtonVariant(_ path: String, _ j: JSON) throws -> (ToneVariant, Appearance) {
+    let s = try string(path, j)
+    switch s {
+    case "Primary": return (.brand, .solid)
+    case "Secondary": return (.default, .outline)
+    case "Tertiary": return (.brand, .plain)
+    case "Destructive", "Danger": return (.critical, .solid)
+    default:
+      throw unknownEnumCase(path, s, "Primary | Secondary | Tertiary | Destructive")
+    }
   }
 
-  static func headingVariant(_ path: String, _ j: JSON) throws -> HeadingVariant {
-    try bareEnumAliased(path, j, "HeadingVariant", ["Default": .standard])
+  static func legacyHeadingVariant(_ path: String, _ j: JSON) throws -> StyleRole {
+    let s = try string(path, j)
+    switch s {
+    case "Standard", "Default": return .none
+    case "Eyebrow": return .eyebrow
+    case "Caption": return .caption
+    case "Lead": return .lede
+    default:
+      throw unknownEnumCase(path, s, "Standard | Eyebrow | Caption | Lead")
+    }
   }
 
   /// The `Emphasis` style ENUM. Prominence intent survives cross-vocabulary: a
@@ -665,7 +691,9 @@ extension Decode {
     let f = try object(path, j)
     switch try unionTag(path, try disc(path, f), FormatTag.self, aliases: ["Date": .dateTime]) {
     case .number: return .number(decimals: try optInt(path, f, "decimals"))
-    case .currency: return .currency(isoCode: try reqString(path, f, "isoCode"))
+    case .currency:
+      return .currency(
+        isoCode: try reqString(path, f, "isoCode"), decimals: try optInt(path, f, "decimals"))
     case .percent: return .percent(decimals: try optInt(path, f, "decimals"))
     // Phase 1811 — `DateTime` is canonical; `Date` (the pre-rename spelling) is its
     // §16 lenient alias, decoded to the same value. Phase 1810 — both style slots
@@ -705,9 +733,19 @@ extension Decode {
     let f = try object(path, j)
     switch try unionTag(path, try disc(path, f), CellFormatTag.self, aliases: ["Date": .dateTime]) {
     case .none: return .none
-    case .number: return .number(decimals: try optInt(path, f, "decimals"))
-    case .currency: return .currency(code: try reqString(path, f, "code"))
-    case .percent: return .percent(decimals: try optInt(path, f, "decimals"))
+    case .number:
+      return .number(
+        decimals: try optInt(path, f, "decimals"),
+        locale: try f["locale"].map { try localeSource("\(path).locale", $0) })
+    case .currency:
+      return .currency(
+        code: try reqString(path, f, "code"),
+        decimals: try optInt(path, f, "decimals"),
+        locale: try f["locale"].map { try localeSource("\(path).locale", $0) })
+    case .percent:
+      return .percent(
+        decimals: try optInt(path, f, "decimals"),
+        locale: try f["locale"].map { try localeSource("\(path).locale", $0) })
     case .significantDigits: return .significantDigits(digits: try reqInt(path, f, "digits"))
     // Phase 1811 — `DateTime` is canonical; `Date` is its §16 lenient alias.
     case .dateTime: return .dateTime(format: try reqString(path, f, "format"))
@@ -731,8 +769,8 @@ extension Decode {
     }
   }
 
-  static func binding(_ path: String, _ j: JSON) throws -> Binding {
-    try bindingSlot(path, j, .untyped)
+  static func binding(_ path: String, _ j: JSON, depth: Int = 0) throws -> Binding {
+    try bindingSlot(path, j, .untyped, depth: depth)
   }
 
   static func reqBinding(_ path: String, _ f: [String: JSON], _ key: String) throws -> Binding {
@@ -757,7 +795,14 @@ extension Decode {
     return try bindingSlot("\(path).\(key)", v, slot)
   }
 
-  static func bindingSlot(_ path: String, _ j: JSON, _ slot: StaticSlot) throws -> Binding {
+  static func bindingSlot(
+    _ path: String, _ j: JSON, _ slot: StaticSlot, depth: Int = 0
+  ) throws -> Binding {
+    guard depth < WireLimits.maxNodeDepth else {
+      throw err(
+        .limitExceeded, path,
+        "binding nesting deeper than the wire limit maxNodeDepth = \(WireLimits.maxNodeDepth)")
+    }
     // Lenient AI-ingest shape coercion (§3.6): a bare JSON array or bare
     // SCALAR where a Binding is expected is accepted as `Static` with that
     // value — unambiguous, since every Binding case is a `$type`-discriminated
@@ -774,7 +819,8 @@ extension Decode {
     // one payload field, so the unwrap is one-to-one. Decode-only, and not a
     // Binding case, so it is read before the dispatch over the case set.
     if tag == "Bound" {
-      return try bindingSlot("\(path).binding", try req(path, f, "binding"), slot)
+      return try bindingSlot(
+        "\(path).binding", try req(path, f, "binding"), slot, depth: depth + 1)
     }
     switch try unionTag(path, tag, BindingTag.self) {
     case .staticValue:
@@ -838,13 +884,14 @@ extension Decode {
         // unsorted map here decoded the same bytes to a different argument order —
         // and, with two invalid entries, to a different REFUSAL — on every call.
         args = try af.sorted(by: { $0.key < $1.key }).map {
-          NamedBinding(name: $0.key, binding: try binding("\(path).args.\($0.key)", $0.value))
+          NamedBinding(
+            name: $0.key, binding: try binding("\(path).args.\($0.key)", $0.value, depth: depth + 1))
         }
       }
       return .i18n(key: key, args: args)
     case .local:
       let initial = try bindingSlot(
-        "\(path).initialFrom", try req(path, f, "initialFrom"), slot)
+        "\(path).initialFrom", try req(path, f, "initialFrom"), slot, depth: depth + 1)
       let flush: LocalFlushTrigger
       if let v = f["flushOn"] {
         flush = try localFlush("\(path).flushOn", v)
@@ -887,7 +934,7 @@ extension Decode {
         codec: codec, commitTo: commitTo, flushOn: flush, initialFrom: initial,
         onCommit: onCommit)
     case .format:
-      let source = try binding("\(path).source", try req(path, f, "source"))
+      let source = try binding("\(path).source", try req(path, f, "source"), depth: depth + 1)
       let fmt = try format("\(path).format", try req(path, f, "format"))
       let loc = try localeSource("\(path).locale", try req(path, f, "locale"))
       return .format(format: fmt, locale: loc, source: source)
@@ -895,7 +942,7 @@ extension Decode {
       let source = try dataSource("\(path).source", try req(path, f, "source"))
       let pipeline = try pipelineSteps("\(path).pipeline", try req(path, f, "pipeline"))
       return .transform(
-        params: try bindingParams(path, f), pipeline: pipeline, source: source)
+        params: try bindingParams(path, f, depth: depth + 1), pipeline: pipeline, source: source)
     // Phase 1534 (§3.3.2) — ONE scalar expression evaluated to ONE value. The
     // expression is the SAME `ColExpr` algebra a `Transform` pipeline step
     // carries, decoded by the same codec, so there is one algebra to specify,
@@ -911,7 +958,7 @@ extension Decode {
       // bypassable: the same expression refused here was accepted by wrapping
       // it in a `Transform`.
       try checkExprBound(exprPath, e)
-      let exprParams = try bindingParams(path, f)
+      let exprParams = try bindingParams(path, f, depth: depth + 1)
       // The two refusals, both because an `Expr` HAS NO ROW. Left admitted,
       // each would decode to an expression whose evaluation could only ever
       // fail, once per render, on every host — so they are decode-time and
@@ -1089,6 +1136,16 @@ extension Decode {
       return .invoke(
         capabilityId: try reqString(path, f, "capabilityId"),
         args: try invokeArgs("\(path).args", try req(path, f, "args")))
+    case .choose:
+      let condition = try bindingSlot("\(path).condition", try req(path, f, "condition"), .bool)
+      let whenTrue = try action("\(path).whenTrue", try req(path, f, "whenTrue"))
+      var whenFalse: Action? = nil
+      if let wf = f["whenFalse"] { whenFalse = try action("\(path).whenFalse", wf) }
+      var exitB: Binding? = nil
+      if let ex = f["exit"] { exitB = try bindingSlot("\(path).exit", ex, .bool) }
+      return .choose(condition: condition, whenTrue: whenTrue, whenFalse: whenFalse, exit: exitB)
+    case .require:
+      return .require(condition: try bindingSlot("\(path).condition", try req(path, f, "condition"), .bool))
     }
   }
 
@@ -1111,6 +1168,9 @@ extension Decode {
       for (i, inner) in ops.enumerated() {
         try refuseNestedConfirm(inner, "\(path).ops[\(i)]")
       }
+    case .choose(_, let whenTrue, let whenFalse, _):
+      try refuseNestedConfirm(whenTrue, "\(path).whenTrue")
+      if let wf = whenFalse { try refuseNestedConfirm(wf, "\(path).whenFalse") }
     default: return
     }
   }
@@ -1126,19 +1186,23 @@ extension Decode {
   /// Lenient AI-ingest (§3.6): a `{name: <Binding>}` MAP is accepted alongside
   /// the canonical `[{from, name}]` array — normalised to the array form sorted
   /// by name (the reference host's map iteration order). Omitted when empty.
-  static func bindingParams(_ path: String, _ f: [String: JSON]) throws -> [TransformParam]? {
+  static func bindingParams(
+    _ path: String, _ f: [String: JSON], depth: Int = 0
+  ) throws -> [TransformParam]? {
     guard let v = f["params"] else { return nil }
     if case .object(let mapFields) = v {
       return try mapFields.sorted { $0.key < $1.key }.map { (name, fromJ) in
-        TransformParam(name: name, from: try binding("\(path).params.\(name).from", fromJ))
+        TransformParam(
+          name: name, from: try binding("\(path).params.\(name).from", fromJ, depth: depth))
       }
     }
     let items = try array("\(path).params", v)
-    return try items.map { item in
-      let pf = try object("\(path).params[]", item)
+    return try items.enumerated().map { (i, item) in
+      let pp = "\(path).params[\(i)]"
+      let pf = try object(pp, item)
       return TransformParam(
-        name: try reqString("\(path).params[]", pf, "name"),
-        from: try binding("\(path).params[].from", try req("\(path).params[]", pf, "from")))
+        name: try reqString(pp, pf, "name"),
+        from: try binding("\(pp).from", try reqAliased(pp, pf, "from", ["value"]), depth: depth))
     }
   }
 

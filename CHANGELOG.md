@@ -5,6 +5,29 @@ entry says whether it is additive, a behaviour change, or a break.
 
 ## Unreleased
 
+### Changed (Phase 2574: the corpus pin moves to `464683c`, past six vocabulary phases)
+
+- **Break (source):** retired per-kind visual variants and box roles are lifted onto `Node.style`
+  and `NodeKind` at decode (§16):
+  - `BadgeVariant`, `ButtonVariant`, `HeadingVariant` are removed from the public API; `BadgeSpec`,
+    `ButtonSpec`, `HeadingSpec`, `MetricSpec`, `CalloutSpec`, `FactSpec`, `IconSpec`, and
+    `ToastSpec` no longer carry `.variant` or `.tone` (read `node.style.tone`, `node.style.appearance`,
+    and `node.style.role` instead; `Theme.badge(_:)` is removed and `headingSize` takes `StyleRole`).
+  - `BoxRole` is now `{group, section, main, navigation, aside, header, footer}`; legacy
+    `BoxRole.Card` lowers to `.section` with `style.surface = .region` and
+    `style.appearance = .outline`, `BoxRole.Dashboard` lowers to `.section`, and
+    `BoxRole.Separator` lowers to `NodeKind.divider`.
+- **Break (source):** `CellFormat.number`, `.currency`, and `.percent` gain `decimals: Int?, locale: LocaleSource?`;
+  `EmbedSpec.src` is now `Binding?` (with optional `srcDoc: String?` — one of the two required).
+- **Additive:** `NodeKind.divider`, `NodeKind.text`, `FormField.slider`, `FormField.curve`,
+  `Action.choose`, `Action.require`, `ChartAnnotation.referenceLineX`, `Appearance`, `SurfaceRole`,
+  `SelectOptionGroup` (`Select.groups`, rendered as non-selectable section headers),
+  `Box.themeScope`/`keyBindings`, `ScrollArea.followEnd`, `Markdown`/`StaticRows` citations,
+  `Drawing` `handles`/`manipulation` (with required `style`), and `TextFormat.password`.
+- **Behaviour:** `RenderSelect` reads `SelectSpec.values` when `multiple == true`; decoder enforces
+  all 135 new live-corpus reject vectors (`Binding` and `Shape.Group` depth bounds, signed-32-bit
+  `"int"` grid cells, `Switch.on`, `Select.groups` uniqueness/membership, `Drawing.handles`, etc.).
+
 ### Changed (Phase 2411: the corpus pin moves to `8b71a3e`, past Phases 1962, 2300 rule 1, 2206 and 2286)
 
 - **Break (source):** `SelectSpec.value` is `Binding?`. A single-select carries `value` and a

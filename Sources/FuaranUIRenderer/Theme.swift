@@ -3,7 +3,7 @@
 //
 // The SwiftUI tone bridge (Phase 541) — the Swift twin of the Kotlin Material
 // tone bridge. The wire's class-name / tone vocabulary (the Phase 12-H styling
-// contract: `ToneVariant`, `Emphasis`, `StyleWeight`, `HeadingVariant`) is
+// contract: `ToneVariant`, `Emphasis`, `StyleWeight`, `StyleRole`) is
 // mapped onto a SwiftUI styling layer so server-emitted styling *intent* renders
 // with native styling and adapts to the platform light/dark colour scheme with
 // no per-node colour handling.
@@ -54,18 +54,6 @@
       switch tone {
       case .default: return defaultTone
       case .subdued: return subdued
-      case .brand: return brand
-      case .success: return success
-      case .warning: return warning
-      case .critical: return critical
-      case .info: return info
-      }
-    }
-
-    /// Map the badge-variant vocabulary onto the palette (Neutral → subdued).
-    public func badge(_ variant: BadgeVariant) -> ToneSwatch {
-      switch variant {
-      case .neutral: return subdued
       case .brand: return brand
       case .success: return success
       case .warning: return warning
@@ -153,8 +141,8 @@
     }
   }
 
-  /// The base heading point size (before `emphasisScale`) for a variant × level.
-  public func headingSize(_ variant: HeadingVariant, _ level: Int) -> CGFloat {
+  /// The base heading point size (before `emphasisScale`) for a role × level.
+  public func headingSize(_ role: StyleRole = .none, _ level: Int) -> CGFloat {
     let base: CGFloat = {
       switch min(max(level, 1), 6) {
       case 1: return 26
@@ -165,11 +153,12 @@
       default: return 13
       }
     }()
-    switch variant {
-    case .standard: return base
-    case .lead: return base * 1.1
+    switch role {
+    case .lede: return base * 1.1
     case .eyebrow: return 12
     case .caption: return 11
+    case .none, .data:
+      return base
     }
   }
 

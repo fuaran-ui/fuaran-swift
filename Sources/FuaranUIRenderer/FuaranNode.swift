@@ -110,7 +110,8 @@
   func fuaranNodeKindBody(_ node: Node, _ ctx: BindingContext) -> AnyView {
     switch node.kind {
     // Layout
-    case .box(let k): return AnyView(RenderBox(k: k, ctx: ctx))
+    case .box(let k): return AnyView(RenderBox(k: k, style: node.style, ctx: ctx))
+    case .divider(let k): return AnyView(RenderDivider(k: k, ctx: ctx))
     case .splitPanel(let k): return AnyView(RenderSplitPanel(k: k, ctx: ctx))
     case .tabs(let k): return AnyView(RenderTabs(k: k, ctx: ctx))
     case .stepper(let k): return AnyView(RenderStepper(k: k, ctx: ctx))
@@ -119,16 +120,17 @@
     case .modal(let k): return AnyView(RenderModal(k: k, ctx: ctx))
     case .scrollArea(let k): return AnyView(RenderScrollArea(k: k, ctx: ctx))
     // Display
-    case .heading(let k): return AnyView(RenderHeading(k: k, ctx: ctx))
+    case .heading(let k): return AnyView(RenderHeading(k: k, style: node.style, ctx: ctx))
+    case .text(let k): return AnyView(Text(ctx.resolveText(k.text)).padding(2))
     case .markdown(let k): return AnyView(Text(ctx.resolveText(k.text)).padding(2))
-    case .metric(let k): return AnyView(RenderMetric(k: k, ctx: ctx))
-    case .badge(let k): return AnyView(RenderBadge(k: k, ctx: ctx))
+    case .metric(let k): return AnyView(RenderMetric(k: k, style: node.style, ctx: ctx))
+    case .badge(let k): return AnyView(RenderBadge(k: k, style: node.style, ctx: ctx))
     case .sparkline(let k): return AnyView(RenderSparkline(k: k, ctx: ctx))
-    case .callout(let k): return AnyView(RenderCallout(k: k, ctx: ctx))
+    case .callout(let k): return AnyView(RenderCallout(k: k, style: node.style, ctx: ctx))
     case .progress(let k): return AnyView(RenderProgress(k: k, ctx: ctx))
     case .skeleton(let k): return AnyView(RenderSkeleton(rows: k.rows))
-    case .icon(let k): return AnyView(RenderIcon(k: k, ctx: ctx))
-    case .fact(let k): return AnyView(RenderFact(k: k, ctx: ctx))
+    case .icon(let k): return AnyView(RenderIcon(k: k, style: node.style, ctx: ctx))
+    case .fact(let k): return AnyView(RenderFact(k: k, style: node.style, ctx: ctx))
     case .labelValueRow(let k): return AnyView(RenderLabelValueRow(k: k, ctx: ctx))
     case .link(let k): return AnyView(RenderLink(k: k, ctx: ctx))
     case .image(let k): return AnyView(RenderImage(k: k, ctx: ctx))
@@ -136,7 +138,7 @@
     case .embed(let k): return AnyView(RenderEmbed(k: k, ctx: ctx))
     case .tree(let k): return AnyView(RenderTree(k: k, ctx: ctx))
     case .list(let k): return AnyView(RenderList(k: k, ctx: ctx))
-    case .toast(let k): return AnyView(RenderToast(k: k, ctx: ctx))
+    case .toast(let k): return AnyView(RenderToast(k: k, style: node.style, ctx: ctx))
     case .codeBlock(let k): return AnyView(RenderCodeBlock(code: k.code))
     case .math(let k):
       return AnyView(Text(k.source).font(.system(.body, design: .monospaced)).padding(2))
@@ -144,7 +146,7 @@
     // Input
     case .form(let k): return AnyView(RenderForm(k: k, ctx: ctx))
     case .filters(let items): return AnyView(RenderFilters(items: items, ctx: ctx))
-    case .button(let k): return AnyView(RenderButton(k: k, ctx: ctx))
+    case .button(let k): return AnyView(RenderButton(k: k, style: node.style, ctx: ctx))
     case .fileUpload(let k): return AnyView(RenderFileUpload(k: k, ctx: ctx))
     case .select(let k): return AnyView(RenderSelect(k: k, ctx: ctx))
     // Visualisation
@@ -309,21 +311,22 @@
 
   private struct RenderBox: View {
     let k: BoxSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
+      let base = VStack(alignment: .leading, spacing: 4) { inner }
+      let isRegion = style.surface == .region || style.appearance == .outline
       switch k.role {
-      case .separator:
-        Divider().padding(.vertical, 4)
-      case .card:
-        VStack(alignment: .leading, spacing: 4) { inner }
-          .padding(10)
-          .background(Color.gray.opacity(0.06))
-          .clipShape(RoundedRectangle(cornerRadius: 8))
-          .padding(4)
-      case .dashboard:
-        VStack(alignment: .leading, spacing: 4) { inner }.padding(8)
-      case .group:
-        VStack(alignment: .leading, spacing: 4) { inner }.padding(2)
+      case .group, .section, .main, .navigation, .aside, .header, .footer:
+        if isRegion {
+          base
+            .padding(10)
+            .background(Color.gray.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(4)
+        } else {
+          base.padding(k.role == .section ? 8 : 2)
+        }
       }
     }
 
@@ -332,6 +335,23 @@
         Text(ctx.resolveText(heading)).font(.system(size: 15, weight: .semibold))
       }
       RenderChildren(children: k.children, layout: k.layout, ctx: ctx)
+    }
+  }
+
+  private struct RenderDivider: View {
+    let k: DividerSpec
+    let ctx: BindingContext
+    var body: some View {
+      if let label = k.label {
+        HStack(spacing: 8) {
+          Divider()
+          Text(ctx.resolveText(label)).font(.caption).foregroundStyle(.secondary)
+          Divider()
+        }
+        .padding(.vertical, 4)
+      } else {
+        Divider().padding(.vertical, 4)
+      }
     }
   }
 
@@ -491,6 +511,7 @@
   private struct RenderIcon: View {
     @Environment(\.fuaranTones) private var tones
     let k: IconSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
       let size: CGFloat =
@@ -501,7 +522,7 @@
         }
       Text(k.icon)
         .font(.system(size: size))
-        .foregroundStyle(tones.swatch(k.tone).accent)
+        .foregroundStyle(tones.swatch(style.tone).accent)
         .accessibilityHidden(k.label == nil)
         .accessibilityLabel(k.label ?? "")
     }
@@ -511,18 +532,10 @@
 
   private struct RenderHeading: View {
     let k: HeadingSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let size: CGFloat = {
-        switch min(max(k.level, 1), 6) {
-        case 1: return 26
-        case 2: return 22
-        case 3: return 19
-        case 4: return 17
-        case 5: return 15
-        default: return 13
-        }
-      }()
+      let size = headingSize(style.role, k.level)
       Text(ctx.resolveText(k.text)).font(.system(size: size, weight: .bold)).padding(.vertical, 2)
     }
   }
@@ -530,9 +543,10 @@
   private struct RenderMetric: View {
     @Environment(\.fuaranTones) private var tones
     let k: MetricSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let accent = tones.swatch(k.tone).accent
+      let accent = tones.swatch(style.tone).accent
       VStack(alignment: .leading, spacing: 1) {
         Text(ctx.resolveText(k.label)).font(.caption).foregroundStyle(.secondary)
         Text(ctx.resolve(k.value)).font(.system(size: 22, weight: .bold)).foregroundStyle(accent)
@@ -566,9 +580,10 @@
   private struct RenderBadge: View {
     @Environment(\.fuaranTones) private var tones
     let k: BadgeSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = tones.badge(k.variant)
+      let swatch = style.tone == .default ? tones.subdued : tones.swatch(style.tone)
       Text(ctx.resolveText(k.label))
         .font(.caption)
         .foregroundStyle(swatch.onContainer)
@@ -621,7 +636,7 @@
     let ctx: BindingContext
     var body: some View {
       let plan = embedFramePlan(
-        k, resolvedTitle: ctx.resolveText(k.title), resolvedSrc: ctx.resolve(k.src))
+        k, resolvedTitle: ctx.resolveText(k.title), resolvedSrc: k.src.map { ctx.resolve($0) } ?? "")
       return VStack(alignment: .leading, spacing: 2) {
         Text(plan.title).font(.system(size: 12, weight: .semibold))
         Text(frameSummary(plan)).font(.system(size: 9)).foregroundStyle(.secondary)
@@ -756,9 +771,10 @@
   private struct RenderCallout: View {
     @Environment(\.fuaranTones) private var tones
     let k: CalloutSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = tones.swatch(k.tone)
+      let swatch = tones.swatch(style.tone)
       VStack(alignment: .leading, spacing: 2) {
         if let heading = k.heading {
           Text(ctx.resolveText(heading)).font(.system(size: 14, weight: .bold)).foregroundStyle(
@@ -813,9 +829,10 @@
   private struct RenderFact: View {
     @Environment(\.fuaranTones) private var tones
     let k: FactSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let accent = tones.swatch(k.tone).accent
+      let accent = tones.swatch(style.tone).accent
       HStack {
         Text(ctx.resolveText(k.label)).foregroundStyle(.secondary)
         Spacer()
@@ -1030,9 +1047,10 @@
   private struct RenderToast: View {
     @Environment(\.fuaranTones) private var tones
     let k: ToastSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = tones.swatch(k.tone)
+      let swatch = tones.swatch(style.tone)
       Text(ctx.resolveText(k.message))
         .foregroundStyle(swatch.onContainer)
         .padding(8)
@@ -1296,6 +1314,22 @@
             Text(hex.isEmpty ? "—" : hex).font(.caption)
           }
         }
+      case .slider(let maxV, let minV, _, _, let unit, let value):
+        let lo = minV
+        let hi = max(maxV, lo + 1)
+        let current = min(max(ctx.resolveFloat(value, lo), lo), hi)
+        let unitSuffix = unit.map { " \($0)" } ?? ""
+        VStack(alignment: .leading, spacing: 1) {
+          Text("\(label): \(numberString(current))\(unitSuffix)").font(.caption)
+          Slider(value: .constant(current), in: lo...hi).disabled(true)
+        }
+      case .curve(let method, _, let value, let x, let y):
+        let pts = ctx.resolve(value)
+        labelled(label) {
+          Text(
+            "\(method.rawValue) (\(numberString(x.min))…\(numberString(x.max)) × \(numberString(y.min))…\(numberString(y.max))): \(pts.isEmpty ? "—" : pts)"
+          ).font(.caption)
+        }
       }
     }
 
@@ -1370,11 +1404,30 @@
     // Interaction round-trip (Phase 541): dispatch onClick through the live host
     // when one is present; inert (the static-floor behaviour) when the sink is nil.
     @Environment(\.fuaranActionSink) private var sink
+    @Environment(\.fuaranTones) private var tones
     let k: ButtonSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      Button(ctx.resolveText(k.label)) { sink?.send(k.onClick) }.disabled(
+      let btn = Button(ctx.resolveText(k.label)) { sink?.send(k.onClick) }.disabled(
         ctx.resolveBool(k.disabled))
+      let swatch = tones.swatch(style.tone)
+      switch style.appearance {
+      case .solid:
+        btn
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
+          .foregroundStyle(swatch.onContainer)
+          .background(swatch.container)
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+      case .outline:
+        btn
+          .padding(.horizontal, 10)
+          .padding(.vertical, 4)
+          .overlay(RoundedRectangle(cornerRadius: 6).stroke(swatch.accent, lineWidth: 1))
+      case .subtle, .plain, .auto:
+        btn
+      }
     }
   }
 
@@ -1405,14 +1458,38 @@
     let k: SelectSpec
     let ctx: BindingContext
     var body: some View {
+      let bound = k.multiple ? k.values : k.value
       let display: String = {
-        let v = k.value.map { ctx.resolve($0) } ?? ""
+        let v = bound.map { ctx.resolve($0) } ?? ""
         if !v.isEmpty { return v }
         return k.placeholder.map { ctx.resolveText($0) } ?? ""
       }()
-      VStack(alignment: .leading, spacing: 1) {
+      let sections = selectOptionSections(
+        items: ctx.resolveSelectOptions(k.source),
+        groups: k.groups)
+      VStack(alignment: .leading, spacing: 2) {
         Text(ctx.resolveText(k.label)).font(.caption).foregroundStyle(.secondary)
         TextField("", text: .constant(display)).disabled(true)
+        if !k.groups.isEmpty && !sections.isEmpty {
+          VStack(alignment: .leading, spacing: 2) {
+            ForEach(sections.indices, id: \.self) { si in
+              let section = sections[si]
+              if let header = section.label {
+                Text(header)
+                  .font(.caption2)
+                  .fontWeight(.semibold)
+                  .foregroundStyle(.secondary)
+                  .padding(.top, si == 0 ? 0 : 4)
+              }
+              ForEach(section.options.indices, id: \.self) { oi in
+                Text(section.options[oi].label)
+                  .font(.caption)
+                  .padding(.leading, section.label == nil ? 0 : 8)
+              }
+            }
+          }
+          .padding(.top, 2)
+        }
       }
     }
   }
@@ -1638,8 +1715,8 @@
     // `Node`s, so a tree carries no embedded node for the walk to recurse into
     // however deep the hierarchy goes. That is also why its nesting is bounded
     // on its own axis (§21.5) rather than by the node-depth counter.
-    case .heading, .markdown, .metric, .badge, .sparkline, .callout, .progress, .skeleton,
-      .icon, .fact, .labelValueRow, .link, .image, .media, .embed, .tree, .list, .toast,
+    case .heading, .text, .markdown, .metric, .badge, .sparkline, .callout, .progress, .skeleton,
+      .divider, .icon, .fact, .labelValueRow, .link, .image, .media, .embed, .tree, .list, .toast,
       .codeBlock, .math, .drawing, .form, .filters, .button, .fileUpload, .select, .dataGrid,
       .chart, .map, .custom:
       return []

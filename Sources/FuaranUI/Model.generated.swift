@@ -4,7 +4,7 @@
 // GENERATED from the wire corpus's `idl.json` by `Sources/FuaranUIIdlGen` — do not edit.
 // The rules, and the dialect this surface keeps over them, are in that directory.
 //
-//   idl.json sha256: e9ff0a22d727111d3d847a689655149081bdd1203f66ea2417905e13cd1791c7
+//   idl.json sha256: 1b7b15be5e13c2b421ef05730d90ba8b3fbbb3f0347fe479cf74ca057917f23b
 //
 // Regenerate with
 //   FUARAN_IDL_REGENERATE=1 swift test --filter GeneratedModelTests
@@ -16,32 +16,38 @@ import Foundation
 /// The IDL this model was generated from.
 enum GeneratedModel {
   /// The SHA-256 of the `idl.json` bytes.
-  static let idlSha256 = "e9ff0a22d727111d3d847a689655149081bdd1203f66ea2417905e13cd1791c7"
+  static let idlSha256 = "1b7b15be5e13c2b421ef05730d90ba8b3fbbb3f0347fe479cf74ca057917f23b"
 }
 
 // ── Bare-string enums: the `rawValue` is the wire spelling ───────────────────
 
-public enum BadgeVariant: String, CaseIterable, Equatable, Sendable {
-  case neutral = "Neutral"
-  case brand = "Brand"
-  case success = "Success"
-  case warning = "Warning"
-  case critical = "Critical"
-  case info = "Info"
+public enum Appearance: String, CaseIterable, Equatable, Sendable {
+  case auto = "Auto"
+  case plain = "Plain"
+  case subtle = "Subtle"
+  case outline = "Outline"
+  case solid = "Solid"
+}
+
+public enum BoxKey: String, CaseIterable, Equatable, Sendable {
+  case arrowUp = "ArrowUp"
+  case arrowDown = "ArrowDown"
+  case arrowLeft = "ArrowLeft"
+  case arrowRight = "ArrowRight"
+  case enter = "Enter"
+  case escape = "Escape"
+  case home = "Home"
+  case end = "End"
 }
 
 public enum BoxRole: String, CaseIterable, Equatable, Sendable {
-  case dashboard = "Dashboard"
-  case card = "Card"
   case group = "Group"
-  case separator = "Separator"
-}
-
-public enum ButtonVariant: String, CaseIterable, Equatable, Sendable {
-  case primary = "Primary"
-  case secondary = "Secondary"
-  case tertiary = "Tertiary"
-  case destructive = "Destructive"
+  case section = "Section"
+  case main = "Main"
+  case navigation = "Navigation"
+  case aside = "Aside"
+  case header = "Header"
+  case footer = "Footer"
 }
 
 /// Phase 1116 — the recording device a `FileUpload` asks the platform for
@@ -92,6 +98,12 @@ public enum CompareOp: String, CaseIterable, Equatable, Sendable {
   case lte = "lte"
   case gt = "gt"
   case gte = "gte"
+}
+
+public enum CurveMethod: String, CaseIterable, Equatable, Sendable {
+  case linear = "linear"
+  case step = "step"
+  case monotoneCubic = "monotoneCubic"
 }
 
 public enum DateStyle: String, CaseIterable, Equatable, Sendable {
@@ -176,13 +188,6 @@ public enum HashStrictness: String, CaseIterable, Equatable, Sendable {
   case strictReplay = "StrictReplay"
   case advisoryWarning = "AdvisoryWarning"
   case enforced = "Enforced"
-}
-
-public enum HeadingVariant: String, CaseIterable, Equatable, Sendable {
-  case standard = "Standard"
-  case eyebrow = "Eyebrow"
-  case caption = "Caption"
-  case lead = "Lead"
 }
 
 public enum HostEffect: String, CaseIterable, Equatable, Sendable {
@@ -323,6 +328,15 @@ public enum StyleWeight: String, CaseIterable, Equatable, Sendable {
   case spacious = "Spacious"
 }
 
+public enum SurfaceRole: String, CaseIterable, Equatable, Sendable {
+  case auto = "Auto"
+  case canvas = "Canvas"
+  case region = "Region"
+  case sunken = "Sunken"
+  case chrome = "Chrome"
+  case overlay = "Overlay"
+}
+
 public enum TextAnchor: String, CaseIterable, Equatable, Sendable {
   case start = "Start"
   case middle = "Middle"
@@ -344,6 +358,7 @@ public enum TextFormat: String, CaseIterable, Equatable, Sendable {
   case email = "email"
   case url = "url"
   case tel = "tel"
+  case password = "password"
 }
 
 /// The unit a `Duration` cell format's raw value counts in.
@@ -459,6 +474,8 @@ public indirect enum Action: Equatable, Sendable {
   /// Phase 1537 — a bare node id, the `commitLocal` shape. It addresses a node
   /// in THIS document, so there is nothing for a binding to compute.
   case focus(nodeId: String)
+  case choose(condition: Binding, whenTrue: Action, whenFalse: Action?, exit: Binding?)
+  case require(condition: Binding)
 }
 
 /// A value binding (§3.3), one case per wire `$type`.
@@ -522,9 +539,9 @@ public enum CallResultTarget: Equatable, Sendable {
 
 public enum CellFormat: Equatable, Sendable {
   case none
-  case number(decimals: Int?)
-  case currency(code: String)
-  case percent(decimals: Int?)
+  case number(decimals: Int?, locale: LocaleSource?)
+  case currency(code: String, decimals: Int?, locale: LocaleSource?)
+  case percent(decimals: Int?, locale: LocaleSource?)
   case significantDigits(digits: Int)
   /// Phase 1811 — `dateTime` (was `date`): the pattern renders a date, a time or both.
   case dateTime(format: String)
@@ -575,6 +592,7 @@ public enum ChartAnnotation: Equatable, Sendable {
   /// A shaded interval on either axis, and the one member that draws BEHIND
   /// every series.
   case rangeBand(range: ChartAnnotationRange, label: TextSource?)
+  case referenceLineX(value: Double, label: TextSource?)
 }
 
 /// Phase 1492 (§4l) — a `rangeBand`'s PAIR: two of the same address form, on one
@@ -598,6 +616,11 @@ public enum ChartAnnotationRange: Equatable, Sendable {
 public enum ChartAnnotationX: Equatable, Sendable {
   case category(key: String)
   case date(iso: String)
+}
+
+public enum ChartScale: Equatable, Sendable {
+  case sequential(min: Double?, max: Double?)
+  case diverging(midpoint: Double?, min: Double?, max: Double?)
 }
 
 public enum ColumnWidth: Equatable, Sendable {
@@ -691,11 +714,14 @@ public enum FormFieldKind: Equatable, Sendable {
   /// `value` is a `Binding<string list>` and the list is ORDERED — chips appear
   /// where the reader added them, so a host must not sort or de-duplicate it.
   case tokens(value: Binding, suggestions: Binding?, allowFreeText: Bool, onChange: Closure?)
+  case curve(method: CurveMethod, onChange: Closure?, value: Binding, x: RangePair, y: RangePair)
+  case slider(
+    max: Double, min: Double, onChange: Closure?, step: Double?, unit: String?, value: Binding)
 }
 
 public enum Format: Equatable, Sendable {
   case number(decimals: Int?)
-  case currency(isoCode: String)
+  case currency(isoCode: String, decimals: Int?)
   case percent(decimals: Int?)
   /// Phase 1810 — `dateStyle` / `timeStyle` are BOTH optional: `timeStyle` alone
   /// is a time of day, both together a date-time. Phase 1811 — `dateTime` (was
@@ -812,6 +838,8 @@ enum ActionTag: String, CaseIterable {
   case print = "Print"
   case confirm = "Confirm"
   case focus = "Focus"
+  case choose = "Choose"
+  case require = "Require"
 }
 
 /// The closed `$type` set of `Binding`.
@@ -879,6 +907,7 @@ enum ChartAnnotationTag: String, CaseIterable {
   case referenceLine = "ReferenceLine"
   case eventMarker = "EventMarker"
   case rangeBand = "RangeBand"
+  case referenceLineX = "ReferenceLineX"
 }
 
 /// The closed `$type` set of `ChartAnnotationRange`.
@@ -891,6 +920,12 @@ enum ChartAnnotationRangeTag: String, CaseIterable {
 enum ChartAnnotationXTag: String, CaseIterable {
   case category = "Category"
   case date = "Date"
+}
+
+/// The closed `$type` set of `ChartScale`.
+enum ChartScaleTag: String, CaseIterable {
+  case sequential = "Sequential"
+  case diverging = "Diverging"
 }
 
 /// The closed `$type` set of `ColumnWidth`.
@@ -926,6 +961,8 @@ enum FormFieldKindTag: String, CaseIterable {
   case rating = "Rating"
   case color = "Color"
   case tokens = "Tokens"
+  case curve = "Curve"
+  case slider = "Slider"
 }
 
 /// The closed `$type` set of `Format`.
@@ -1041,6 +1078,30 @@ public struct Accessibility: Equatable, Sendable {
   }
 }
 
+public struct Affordance: Equatable, Sendable {
+  public var patterns: [String] = []
+  public var readPatterns: [String] = []
+  public var aliases: [AffordanceAlias] = []
+  public var description: String?
+  public var clearable: Bool = false
+  public var neverControllable: Bool = false
+}
+
+public struct AffordanceAlias: Equatable, Sendable {
+  public var alias: String
+  public var value: String
+}
+
+public struct ChartInterval: Equatable, Sendable {
+  public var low: String
+  public var high: String
+}
+
+public struct ChartSort: Equatable, Sendable {
+  public var field: String
+  public var direction: SortDirection
+}
+
 public struct ColumnErased: Equatable, Sendable {
   public var field: String?
   public var sortable: Bool?
@@ -1132,6 +1193,37 @@ public struct DrawStyle: Equatable, Sendable {
   }
 }
 
+public struct DrawingAxisBinding: Equatable, Sendable {
+  public var initial: Double?
+  public var max: Double?
+  public var min: Double?
+  public var sensitivity: Double?
+  public var stateKey: String
+  public var step: Double?
+}
+
+public struct DrawingHandle: Equatable, Sendable {
+  public var hitRadius: Double?
+  public var id: String
+  public var label: TextSource
+  public var step: Double?
+  public var x: Double?
+  public var xBounds: RangePair?
+  public var xStateKey: String?
+  public var y: Double?
+  public var yBounds: RangePair?
+  public var yStateKey: String?
+}
+
+public struct DrawingManipulation: Equatable, Sendable {
+  public var panX: DrawingAxisBinding?
+  public var panY: DrawingAxisBinding?
+  public var reset: Bool = false
+  public var x: DrawingAxisBinding?
+  public var y: DrawingAxisBinding?
+  public var zoom: DrawingAxisBinding?
+}
+
 public struct EffectClass: Equatable, Sendable {
   public var determinism: DeterminismSource
   public var hostEffect: HostEffect
@@ -1167,6 +1259,7 @@ public struct FormField: Equatable, Sendable {
   public var required: Bool = false
   public var help: TextSource?
   public var rule: FieldRule?
+  public var affordance: Affordance?
 }
 
 public struct MountChannel: Equatable, Sendable {
@@ -1184,6 +1277,11 @@ public struct InvokeArg: Equatable, Sendable {
   }
 }
 
+public struct KeyBinding: Equatable, Sendable {
+  public var action: Action
+  public var key: BoxKey
+}
+
 public struct MapMarker: Equatable, Sendable {
   public var label: TextSource
   public var latitude: Double
@@ -1196,6 +1294,24 @@ public struct MapMarker: Equatable, Sendable {
   }
 }
 
+public struct MarkdownCitation: Equatable, Sendable {
+  public var label: TextSource?
+  public var name: String
+  public var reference: String
+}
+
+public struct MetricComparison: Equatable, Sendable {
+  public var label: TextSource
+  public var value: Binding
+  public var format: CellFormat = .none
+  public var polarity: TrendPolarity = .higherIsBetter
+}
+
+public struct RangePair: Equatable, Sendable {
+  public var max: Double
+  public var min: Double
+}
+
 public struct SelectOption: Equatable, Sendable {
   public var value: String
   public var label: TextSource
@@ -1206,15 +1322,22 @@ public struct SelectOption: Equatable, Sendable {
   }
 }
 
+public struct SelectOptionGroup: Equatable, Sendable {
+  public var label: String
+  public var values: [String]
+}
+
 /// The semantic-style triple plus the Phase 147 role/voice (both omitted on the
 /// wire at their defaults).
 public struct SemanticStyle: Equatable, Sendable {
+  public var appearance: Appearance = .auto
   /// Phase 1472 — the one member of this record that is not presentational: it
   /// declares the text DIRECTION, which is a fact about the content rather than
   /// a style choice. Omitted at `auto` on both boundaries, like its siblings.
   public var direction: TextDirection = .auto
   public var emphasis: Emphasis = .normal
   public var role: StyleRole = .none
+  public var surface: SurfaceRole = .auto
   public var tone: ToneVariant = .default
   public var voice: FontVoice = .default
   public var weight: StyleWeight = .standard
@@ -1237,6 +1360,7 @@ public struct SrcSetEntry: Equatable, Sendable {
 }
 
 public struct StaticRows: Equatable, Sendable {
+  public var citations: [TableCitation] = []
   public var defaultSort: DefaultSort?
   public var headers: [TextSource]
   public var rows: [[TextSource]]
@@ -1247,6 +1371,13 @@ public struct TabHeader: Equatable, Sendable {
   public var label: TextSource
   public var icon: String?
   public var disabled: Binding?
+}
+
+public struct TableCitation: Equatable, Sendable {
+  public var column: Int
+  public var label: TextSource?
+  public var reference: String
+  public var row: Int
 }
 
 /// One timed-text track on a media element (§3.6.6, Phase 1110).
@@ -1344,33 +1475,33 @@ public struct ViewBox: Equatable, Sendable {
 
 public struct BadgeSpec: Equatable, Sendable {
   public var label: TextSource
-  public var variant: BadgeVariant = .neutral
 }
 
 public struct BoxSpec: Equatable, Sendable {
   public var children: [Node]
   public var heading: TextSource?
   public var layout: BoxLayout
-  public var role: BoxRole
+  public var role: BoxRole = .group
   public var keepTogether: Bool = false
   /// Phase 1473 — the print-break controls. Both omit at `false`, and both are
   /// declarations about PAGINATED media alone: a screen host reads them and
   /// emits nothing.
   public var breakBefore: Bool = false
+  public var themeScope: [String: String]?
+  public var keyBindings: [KeyBinding] = []
 }
 
 public struct ButtonSpec: Equatable, Sendable {
   public var label: TextSource
   public var onClick: Action
-  public var variant: ButtonVariant = .secondary
   public var icon: String?
   public var disabled: Binding?
+  public var affordance: Affordance?
 }
 
 public struct CalloutSpec: Equatable, Sendable {
   public var body: TextSource
   public var dismissable: Bool = false
-  public var tone: ToneVariant = .default
   public var heading: TextSource?
   public var icon: String?
 }
@@ -1391,6 +1522,12 @@ public struct ChartSpec: Equatable, Sendable {
   public var xScale: ChartXScale?
   /// Phase 1490 — omitted when the chart declares none.
   public var annotations: [ChartAnnotation]?
+  public var scale: ChartScale?
+  public var withheldField: String?
+  public var interval: ChartInterval?
+  public var sizeField: String?
+  public var sortBy: ChartSort?
+  public var pathField: String?
   public var onPointClick: Closure?
 }
 
@@ -1426,6 +1563,7 @@ public struct GridSpec: Equatable, Sendable {
   public var pageStateKey: String?
   public var defaultSort: DefaultSort?
   public var editStateKey: String?
+  public var editOpKey: String?
   public var reorderable: Bool = false
   /// Phase 1125 — the two sides of ONE shared State key. A grid declaring
   /// `transferOutKey` K may RELEASE rows onto K; one declaring `transferInKey`
@@ -1454,6 +1592,11 @@ public struct DisclosureSpec: Equatable, Sendable {
   public var `open`: Binding
 }
 
+public struct DividerSpec: Equatable, Sendable {
+  public var label: TextSource?
+  public var orientation: Orientation = .horizontal
+}
+
 /// The initialiser is public because a `Drawing` is something a render
 /// projection PRODUCES as well as decodes: the Phase 1099 sparkline lowering
 /// builds one from a resolved series so the picture goes through the drawing
@@ -1466,16 +1609,21 @@ public struct DrawingSpec: Equatable, Sendable {
   public var style: DrawStyle = .empty
   public var title: TextSource?
   public var description: TextSource?
+  public var handles: [DrawingHandle] = []
+  public var manipulation: DrawingManipulation?
 
   public init(
     viewBox: ViewBox, shapes: [Shape], style: DrawStyle = .empty, title: TextSource? = nil,
-    description: TextSource? = nil
+    description: TextSource? = nil, handles: [DrawingHandle] = [],
+    manipulation: DrawingManipulation? = nil
   ) {
     self.viewBox = viewBox
     self.shapes = shapes
     self.style = style
     self.title = title
     self.description = description
+    self.handles = handles
+    self.manipulation = manipulation
   }
 }
 
@@ -1489,7 +1637,7 @@ public struct DrawingSpec: Equatable, Sendable {
 /// difference is why the source takes its own, narrower egress class (§19.1)
 /// rather than reusing `Media`'s.
 public struct EmbedSpec: Equatable, Sendable {
-  public var src: Binding
+  public var src: Binding?
   /// REQUIRED, on `MediaSpec.label`'s argument one kind over. A frame is a focus
   /// container a reader tabs INTO, so there is no decorative embed the way there
   /// is a decorative image; a frame with no accessible name is announced as
@@ -1512,15 +1660,17 @@ public struct EmbedSpec: Equatable, Sendable {
   /// document. Two closed sets that must be kept in step is the defect a
   /// separate type would introduce, not avoid. Total, omitted at `Natural`.
   public var aspectRatio: ImageAspect = .natural
+  public var srcDoc: String?
 
   public init(
-    src: Binding, title: TextSource, permissions: [EmbedPermission] = [],
-    aspectRatio: ImageAspect = .natural
+    src: Binding? = nil, title: TextSource, permissions: [EmbedPermission] = [],
+    aspectRatio: ImageAspect = .natural, srcDoc: String? = nil
   ) {
     self.src = src
     self.title = title
     self.permissions = permissions
     self.aspectRatio = aspectRatio
+    self.srcDoc = srcDoc
   }
 }
 
@@ -1531,12 +1681,11 @@ public struct ErrorBoundarySpec: Equatable, Sendable {
 
 /// The labeled text-fact kind (0.2.x — `Fact`).
 public struct FactSpec: Equatable, Sendable {
-  public var emphasis: Bool = false
   public var help: TextSource?
   public var icon: String?
   public var label: TextSource
-  public var tone: ToneVariant = .default
   public var value: TextSource
+  public var reference: String?
 }
 
 public struct FileUploadSpec: Equatable, Sendable {
@@ -1610,7 +1759,6 @@ public struct FragmentRefSpec: Equatable, Sendable {
 public struct HeadingSpec: Equatable, Sendable {
   public var level: Int
   public var text: TextSource
-  public var variant: HeadingVariant = .standard
 }
 
 /// A standalone glyph. `icon` is a NAME; the embedding app owns the name -> glyph
@@ -1618,7 +1766,6 @@ public struct HeadingSpec: Equatable, Sendable {
 public struct IconSpec: Equatable, Sendable {
   public var icon: String
   public var size: IconSize = .medium
-  public var tone: ToneVariant = .default
   /// Absent => decorative (the a11y layer hides it); present => a labelled image role.
   public var label: String?
 }
@@ -1659,9 +1806,6 @@ public struct ImageSpec: Equatable, Sendable {
 }
 
 public struct LabelValueRowSpec: Equatable, Sendable {
-  /// The behavioural bool (is this row emphasised?) — 0.2.2 omitted-when-false;
-  /// distinct from the `Emphasis` style enum.
-  public var emphasis: Bool = false
   public var format: CellFormat = .none
   public var label: TextSource
   /// 0.2.0 rename law — scalar displayed value ⇒ `value` (`data` alias kept).
@@ -1693,6 +1837,7 @@ public struct MapSpec: Equatable, Sendable {
 }
 
 public struct MarkdownSpec: Equatable, Sendable {
+  public var citations: [MarkdownCitation] = []
   public var text: TextSource
 }
 
@@ -1761,9 +1906,6 @@ public struct MetricSpec: Equatable, Sendable {
   /// retired `source` spelling is a hard error; the `data` alias is lenient).
   public var value: Binding
   public var format: CellFormat = .none
-  public var tone: ToneVariant = .default
-  public var weight: StyleWeight = .standard
-  public var emphasis: Emphasis = .normal
   public var trend: Binding?
   public var trendFormat: CellFormat?
   /// §3.6.1 — which way the quantity IMPROVES. TOTAL, not an `Optional`, and
@@ -1774,6 +1916,7 @@ public struct MetricSpec: Equatable, Sendable {
   /// than dropped — dropping it would silently rewrite the author's document
   /// because this surface judged the declaration pointless.
   public var trendPolarity: TrendPolarity = .higherIsBetter
+  public var comparisons: [MetricComparison] = []
   public var icon: String?
   public var subtext: TextSource?
 }
@@ -1804,7 +1947,6 @@ public struct MountSpec: Equatable, Sendable {
 public struct ProgressSpec: Equatable, Sendable {
   public var fraction: Binding
   public var indeterminate: Bool = false
-  public var tone: ToneVariant = .default
   public var label: TextSource?
   public var caveat: TextSource?
 }
@@ -1814,6 +1956,7 @@ public struct ScrollAreaSpec: Equatable, Sendable {
   public var orientation: ScrollOrientation
   public var maxHeight: Int?
   public var maxWidth: Int?
+  public var followEnd: Bool = false
 }
 
 public struct SelectSpec: Equatable, Sendable {
@@ -1824,8 +1967,10 @@ public struct SelectSpec: Equatable, Sendable {
   public var value: Binding?
   public var placeholder: TextSource?
   public var disabled: Binding?
-  public var multiple: Bool
+  public var multiple: Bool = false
   public var values: Binding?
+  public var affordance: Affordance?
+  public var groups: [SelectOptionGroup] = []
 }
 
 public struct SkeletonSpec: Equatable, Sendable {
@@ -1883,11 +2028,14 @@ public struct TabsSpec: Equatable, Sendable {
   public var activeTag: Binding?
 }
 
+public struct TextSpec: Equatable, Sendable {
+  public var text: TextSource
+}
+
 public struct ToastSpec: Equatable, Sendable {
   public var dismissable: Bool = true
   public var message: TextSource
   public var `open`: Binding
-  public var tone: ToneVariant = .default
 }
 
 /// Recursive disclosure with tree semantics (§3.6.12, Phase 1120).
@@ -1949,6 +2097,7 @@ public enum NodeKindTag: String, CaseIterable, Equatable, Sendable {
   case custom = "Custom"
   case dataGrid = "DataGrid"
   case disclosure = "Disclosure"
+  case divider = "Divider"
   case drawing = "Drawing"
   case embed = "Embed"
   case errorBoundary = "ErrorBoundary"
@@ -1981,15 +2130,16 @@ public enum NodeKindTag: String, CaseIterable, Equatable, Sendable {
   case summaryList = "SummaryList"
   case switchKind = "Switch"
   case tabs = "Tabs"
+  case text = "Text"
   case toast = "Toast"
   case tree = "Tree"
 
   /// The host-side behavioural classification (§3.2). Exhaustive by construction.
   public var category: NodeCategory {
     switch self {
-    case .badge, .callout, .codeBlock, .drawing, .embed, .fact, .heading, .icon, .image,
+    case .badge, .callout, .codeBlock, .divider, .drawing, .embed, .fact, .heading, .icon, .image,
       .labelValueRow, .link, .list, .markdown, .math, .media, .metric, .progress, .skeleton,
-      .sparkline, .toast, .tree:
+      .sparkline, .text, .toast, .tree:
       return .display
     case .box, .disclosure, .modal, .scrollArea, .splitPanel, .stepper, .summaryList, .tabs:
       return .layout
@@ -2014,6 +2164,7 @@ public indirect enum NodeKind: Equatable, Sendable {
   case custom(CustomSpec)
   case dataGrid(GridSpec)
   case disclosure(DisclosureSpec)
+  case divider(DividerSpec)
   case drawing(DrawingSpec)
   case embed(EmbedSpec)
   case errorBoundary(ErrorBoundarySpec)
@@ -2046,6 +2197,7 @@ public indirect enum NodeKind: Equatable, Sendable {
   case summaryList(SummaryListSpec)
   case switchKind(SwitchSpec)
   case tabs(TabsSpec)
+  case text(TextSpec)
   case toast(ToastSpec)
   case tree(TreeSpec)
 
@@ -2061,6 +2213,7 @@ public indirect enum NodeKind: Equatable, Sendable {
     case .custom: return .custom
     case .dataGrid: return .dataGrid
     case .disclosure: return .disclosure
+    case .divider: return .divider
     case .drawing: return .drawing
     case .embed: return .embed
     case .errorBoundary: return .errorBoundary
@@ -2093,6 +2246,7 @@ public indirect enum NodeKind: Equatable, Sendable {
     case .summaryList: return .summaryList
     case .switchKind: return .switchKind
     case .tabs: return .tabs
+    case .text: return .text
     case .toast: return .toast
     case .tree: return .tree
     }

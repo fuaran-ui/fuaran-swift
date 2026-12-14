@@ -43,8 +43,8 @@ extension SemanticStyle {
   /// wire omits `style` (each member is omitted at its default on both
   /// boundaries).
   public static let `default` = SemanticStyle(
-    direction: .auto, emphasis: .normal, role: .none, tone: .default, voice: .default,
-    weight: .standard)
+    appearance: .auto, direction: .auto, emphasis: .normal, role: .none, surface: .auto,
+    tone: .default, voice: .default, weight: .standard)
 
   public var isDefault: Bool { self == .default }
 }

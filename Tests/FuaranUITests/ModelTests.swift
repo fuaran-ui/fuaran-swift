@@ -20,7 +20,7 @@ final class ModelTests: XCTestCase {
     }
     XCTAssertEqual(spec.level, 2)
     XCTAssertEqual(spec.text, .literal("Channel performance"))
-    XCTAssertEqual(spec.variant, .standard)
+    XCTAssertEqual(node.style.role, .none)
     XCTAssertEqual(node.kind.category, .display)
   }
 
@@ -36,7 +36,9 @@ final class ModelTests: XCTestCase {
     let json = #"{"id":"c","kind":{"$type":"Card","children":[],"heading":"Title"}}"#
     let node = try RenderProjection.decodeNode(json)
     guard case .box(let spec) = node.kind else { return XCTFail("expected box") }
-    XCTAssertEqual(spec.role, .card)
+    XCTAssertEqual(spec.role, .section)
+    XCTAssertEqual(node.style.surface, .region)
+    XCTAssertEqual(node.style.appearance, .outline)
     XCTAssertEqual(node.kind.typeName, "Box")
   }
 
@@ -74,5 +76,46 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(node.style.tone, .brand)
     XCTAssertEqual(node.style.role, .data)
     XCTAssertEqual(node.style.voice, .display)
+  }
+
+  func testSelectGroupsTextDividerAndLegacyStyleLowerings() throws {
+    let textJson = #"{"id":"t","kind":{"$type":"Text","text":"Plain body"}}"#
+    let textNode = try RenderProjection.decodeNode(textJson)
+    guard case .text(let textSpec) = textNode.kind else { return XCTFail("expected .text") }
+    XCTAssertEqual(textSpec.text, .literal("Plain body"))
+
+    let sepJson = #"{"id":"sep","kind":{"$type":"Box","role":"Separator","children":[]}}"#
+    let sepNode = try RenderProjection.decodeNode(sepJson)
+    guard case .divider = sepNode.kind else { return XCTFail("expected .divider") }
+
+    let badgeJson = #"{"id":"b","kind":{"$type":"Badge","label":"Beta","variant":"Warning"}}"#
+    let badgeNode = try RenderProjection.decodeNode(badgeJson)
+    XCTAssertEqual(badgeNode.style.tone, .warning)
+
+    let btnJson = #"""
+      {"id":"btn","kind":{"$type":"Button","label":"Save","variant":"Primary","onClick":{"$type":"Action.Print"}}}
+      """#
+    let btnNode = try RenderProjection.decodeNode(btnJson)
+    XCTAssertEqual(btnNode.style.tone, .brand)
+    XCTAssertEqual(btnNode.style.appearance, .solid)
+
+    let selectJson = #"""
+      {
+        "id":"sel",
+        "kind":{
+          "$type":"Select",
+          "label":"Regions",
+          "multiple":true,
+          "values":{"$type":"Static","value":["eu","us"]},
+          "source":{"$type":"Static","value":[{"value":"us","label":"US"},{"value":"au","label":"AU"},{"value":"eu","label":"EU"}]},
+          "groups":[{"label":"Core","values":["eu","us"]}]
+        }
+      }
+      """#
+    let selectNode = try RenderProjection.decodeNode(selectJson)
+    guard case .select(let selectSpec) = selectNode.kind else { return XCTFail("expected .select") }
+    XCTAssertTrue(selectSpec.multiple)
+    XCTAssertNotNil(selectSpec.values)
+    XCTAssertEqual(selectSpec.groups, [SelectOptionGroup(label: "Core", values: ["eu", "us"])])
   }
 }

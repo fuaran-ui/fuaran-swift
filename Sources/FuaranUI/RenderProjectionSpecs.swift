@@ -12,52 +12,49 @@ extension Decode {
 
   static func metricSpec(_ path: String, _ j: JSON) throws -> MetricSpec {
     let f = try object(path, j)
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
+    if let v = f["weight"] {
+      let _: StyleWeight = try bareEnum("\(path).weight", v, "StyleWeight")
+    }
+    if let v = f["emphasis"] { _ = try emphasisEnum("\(path).emphasis", v) }
     var trendFormat: CellFormat? = nil
     if let v = f["trendFormat"] { trendFormat = try cellFormat("\(path).trendFormat", v) }
+    var comparisons: [MetricComparison] = []
+    if let v = f["comparisons"] {
+      comparisons = try array("\(path).comparisons", v).enumerated()
+        .map { try metricComparison("\(path).comparisons[\($0.0)]", $0.1) }
+    }
     return MetricSpec(
       label: try reqTextSource(path, f, "label"),
       // 0.2.0 rename law — scalar displayed value ⇒ `value`; the retired
       // `source` spelling is a hard error, the web-prior `data` alias remains.
       value: try reqBindingSlotAliased(path, f, "value", ["data"], .float),
-      // Phase 460 — the stylistic fields are omitted-when-default on the wire.
       format: try optCellFormatDefault(path, f, "format"),
-      tone: try optToneDefault(path, f, "tone"),
-      weight: try optWeightDefault(path, f, "weight"),
-      emphasis: try optEmphasisDefault(path, f, "emphasis"),
       trend: try optBindingSlot(path, f, "trend", .float),
       trendFormat: trendFormat,
-      // Phase 867 §3.6.1 — omitted-when-default, decoded independently of
-      // `trend`; an inert declaration round-trips rather than being dropped.
       trendPolarity: try optTrendPolarityDefault(path, f, "trendPolarity"),
+      comparisons: comparisons,
       icon: try optString(path, f, "icon"),
       subtext: try optTextSource(path, f, "subtext"))
   }
 
   static func headingSpec(_ path: String, _ j: JSON) throws -> HeadingSpec {
     let f = try object(path, j)
+    if let v = f["variant"] { _ = try legacyHeadingVariant("\(path).variant", v) }
     return HeadingSpec(
       level: try reqInt(path, f, "level"),
-      text: try reqTextSource(path, f, "text"),
-      variant: try f["variant"].map { try headingVariant("\(path).variant", $0) } ?? .standard)
+      text: try reqTextSource(path, f, "text"))
   }
 
   static func labelValueRowSpec(_ path: String, _ j: JSON) throws -> LabelValueRowSpec {
     let f = try object(path, j)
-    // The `emphasis` here is the behavioural bool: 0.2.2 omitted-when-false,
-    // cross-vocab coerced when a model writes the enum spelling.
-    let emphasis: Bool
-    if let v = f["emphasis"] {
-      emphasis = try emphasisFlag("\(path).emphasis", v)
-    } else {
-      emphasis = false
-    }
+    if let v = f["emphasis"] { _ = try emphasisFlag("\(path).emphasis", v) }
     let labelV = try reqTextSource(path, f, "label")
     // 0.2.0 rename law — scalar displayed value ⇒ `value` (`data` alias kept).
     let valueV = try reqBindingSlotAliased(path, f, "value", ["data"], .float)
     let formatV = try optCellFormatDefault(path, f, "format")
     let helpV = try optTextSource(path, f, "help")
     return LabelValueRowSpec(
-      emphasis: emphasis,
       format: formatV,
       label: labelV,
       value: valueV,
@@ -66,36 +63,31 @@ extension Decode {
 
   static func factSpec(_ path: String, _ j: JSON) throws -> FactSpec {
     let f = try object(path, j)
-    let emphasis: Bool
-    if let v = f["emphasis"] {
-      emphasis = try emphasisFlag("\(path).emphasis", v)
-    } else {
-      emphasis = false
-    }
+    if let v = f["emphasis"] { _ = try emphasisFlag("\(path).emphasis", v) }
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
     let labelV = try reqTextSource(path, f, "label")
     let valueV = try reqTextSource(path, f, "value")
-    let toneV = try optToneDefault(path, f, "tone")
     let helpV = try optTextSource(path, f, "help")
     let iconV = try optString(path, f, "icon")
+    let referenceV = try optString(path, f, "reference")
     return FactSpec(
-      emphasis: emphasis,
       help: helpV,
       icon: iconV,
       label: labelV,
-      tone: toneV,
-      value: valueV)
+      value: valueV,
+      reference: referenceV)
   }
 
   static func markdownSpec(_ path: String, _ j: JSON) throws -> MarkdownSpec {
     let f = try object(path, j)
-    return MarkdownSpec(text: try reqTextSource(path, f, "text"))
+    let citations = try markdownCitations(path, f["citations"])
+    return MarkdownSpec(citations: citations, text: try reqTextSource(path, f, "text"))
   }
 
   static func badgeSpec(_ path: String, _ j: JSON) throws -> BadgeSpec {
     let f = try object(path, j)
-    return BadgeSpec(
-      label: try reqTextSource(path, f, "label"),
-      variant: try f["variant"].map { try badgeVariant("\(path).variant", $0) } ?? .neutral)
+    if let v = f["variant"] { _ = try legacyBadgeVariant("\(path).variant", v) }
+    return BadgeSpec(label: try reqTextSource(path, f, "label"))
   }
 
   static func linkSpec(_ path: String, _ j: JSON) throws -> LinkSpec {
@@ -274,23 +266,36 @@ extension Decode {
   /// coerced it would have to invent WHICH permission it names.
   static func embedSpec(_ path: String, _ j: JSON) throws -> EmbedSpec {
     let f = try object(path, j)
+    let src = try optBindingSlot(path, f, "src", .str)
+    let srcDoc = try optString(path, f, "srcDoc")
+    let title = try reqTextSource(path, f, "title")
     var permissions: [EmbedPermission] = []
     if let v = f["permissions"] {
       permissions = try array("\(path).permissions", v).enumerated()
         .map { try bareEnum("\(path).permissions[\($0.0)]", $0.1, "EmbedPermission") }
     }
+    let aspectRatio =
+      try f["aspectRatio"].map { try bareEnum("\(path).aspectRatio", $0, "ImageAspect") }
+      ?? .natural
+    if src != nil && srcDoc != nil {
+      throw wrongType(
+        "\(path).srcDoc", "absent srcDoc when src is set (Embed takes exactly one of src or srcDoc)"
+      )
+    }
+    if src == nil && srcDoc == nil {
+      throw missing(path, "src")
+    }
+    if let doc = srcDoc, doc.unicodeScalars.count > WireLimits.maxStringLength {
+      throw err(
+        .limitExceeded, "\(path).srcDoc",
+        "Embed.srcDoc exceeds maxStringLength (\(WireLimits.maxStringLength) code points)")
+    }
     return EmbedSpec(
-      src: try reqBindingSlot(path, f, "src", .str),
-      // REQUIRED (`reject-embed-missing-title`, MISSING_FIELD at
-      // `$.kind.title`) — an invented title is a claim about somebody else's
-      // document.
-      title: try reqTextSource(path, f, "title"),
+      src: src,
+      title: title,
       permissions: permissions,
-      // REUSES `ImageAspect`; a bare enum, so an unknown token reports at the
-      // field's own path with no `.$type` suffix.
-      aspectRatio: try f["aspectRatio"].map {
-        try bareEnum("\(path).aspectRatio", $0, "ImageAspect")
-      } ?? .natural)
+      aspectRatio: aspectRatio,
+      srcDoc: srcDoc)
   }
 
   // ── Tree (§3.6.12) ─────────────────────────────────────────────────────────
@@ -346,17 +351,14 @@ extension Decode {
 
   static func toastSpec(_ path: String, _ j: JSON) throws -> ToastSpec {
     let f = try object(path, j)
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
     let messageV = try reqTextSource(path, f, "message")
-    let toneV = try optToneDefault(path, f, "tone")
     let openV = try reqBindingSlot(path, f, "open", .bool)
-    // 0.2.0 — omitted-when-TRUE (a toast is dismissable unless said
-    // otherwise; the one inverted default in §3.6's table).
     let dismissableV = try optBool(path, f, "dismissable") ?? true
     return ToastSpec(
       dismissable: dismissableV,
       message: messageV,
-      open: openV,
-      tone: toneV)
+      open: openV)
   }
 
   static func codeBlockSpec(_ path: String, _ j: JSON) throws -> CodeBlockSpec {
@@ -420,23 +422,20 @@ extension Decode {
 
   static func calloutSpec(_ path: String, _ j: JSON) throws -> CalloutSpec {
     let f = try object(path, j)
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
     return CalloutSpec(
       body: try reqTextSource(path, f, "body"),
-      // 0.2.0 — omitted-when-default (false).
       dismissable: try optBool(path, f, "dismissable") ?? false,
-      tone: try optToneDefault(path, f, "tone"),
-      // Field alias: title → heading (Callout is in the scoped set).
       heading: try optTextSourceAliased(path, f, "heading", ["title"]),
       icon: try optString(path, f, "icon"))
   }
 
   static func progressSpec(_ path: String, _ j: JSON) throws -> ProgressSpec {
     let f = try object(path, j)
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
     return ProgressSpec(
       fraction: try reqBindingSlot(path, f, "fraction", .float),
-      // 0.2.0 — omitted-when-default (false).
       indeterminate: try optBool(path, f, "indeterminate") ?? false,
-      tone: try optToneDefault(path, f, "tone"),
       label: try optTextSource(path, f, "label"),
       caveat: try optTextSource(path, f, "caveat"))
   }
@@ -510,13 +509,18 @@ extension Decode {
     }
   }
 
-  static func shape(_ path: String, _ j: JSON) throws -> Shape {
+  static func shape(_ path: String, _ j: JSON, depth: Int = 0) throws -> Shape {
+    guard depth < WireLimits.maxNodeDepth else {
+      throw err(
+        .limitExceeded, path,
+        "shape group nesting deeper than the wire limit maxNodeDepth = \(WireLimits.maxNodeDepth)")
+    }
     let f = try object(path, j)
     let style = try styleOrDefault(path, f)
     switch try unionTag(path, try disc(path, f), ShapeTag.self) {
     case .group:
       let children = try array("\(path).children", try req(path, f, "children")).enumerated()
-        .map { try shape("\(path).children[\($0.0)]", $0.1) }
+        .map { try shape("\(path).children[\($0.0)]", $0.1, depth: depth + 1) }
       return .group(children: children, style: style)
     case .rectangle:
       return .rectangle(
@@ -552,12 +556,21 @@ extension Decode {
     let f = try object(path, j)
     let shapes = try array("\(path).shapes", try req(path, f, "shapes")).enumerated()
       .map { try shape("\(path).shapes[\($0.0)]", $0.1) }
+    let style = try drawStyle("\(path).style", try req(path, f, "style"))
+    let vb = try viewBox("\(path).viewBox", try req(path, f, "viewBox"))
+    let title = try optTextSource(path, f, "title")
+    let desc = try optTextSource(path, f, "description")
+    let handles = try drawingHandles("\(path).handles", f["handles"])
+    let manip = try f["manipulation"].map { try drawingManipulation("\(path).manipulation", $0) }
+    try checkDrawingCrossSlot(path, handles: handles, manipulation: manip)
     return DrawingSpec(
-      viewBox: try viewBox("\(path).viewBox", try req(path, f, "viewBox")),
+      viewBox: vb,
       shapes: shapes,
-      style: try styleOrDefault(path, f),
-      title: try optTextSource(path, f, "title"),
-      description: try optTextSource(path, f, "description"))
+      style: style,
+      title: title,
+      description: desc,
+      handles: handles,
+      manipulation: manip)
   }
 
   // ── Input specs ────────────────────────────────────────────────────────────
@@ -804,6 +817,45 @@ extension Decode {
             + "outside it names a colour this control could never carry")
       }
       return .color(value: value, onChange: onChange)
+    case .slider:
+      let min = try reqFloat(path, f, "min")
+      guard min.isFinite else {
+        throw wrongType("\(path).min", "a finite slider minimum bound")
+      }
+      let max = try reqFloat(path, f, "max")
+      guard max.isFinite else {
+        throw wrongType("\(path).max", "a finite slider maximum bound")
+      }
+      guard min < max else {
+        throw wrongType(path, "slider min (\(min)) strictly less than max (\(max))")
+      }
+      let step = try optFloat(path, f, "step")
+      if let step, !step.isFinite || step <= 0 {
+        throw wrongType("\(path).step", "a finite strictly-positive slider step (> 0)")
+      }
+      return .slider(
+        max: max,
+        min: min,
+        onChange: onChange,
+        step: step,
+        unit: try optString(path, f, "unit"),
+        value: try valueOr(.float, ControlValueDefaults.number))
+    case .curve:
+      let method: CurveMethod
+      if let m = f["method"] {
+        method = try bareEnum("\(path).method", m, "CurveMethod")
+      } else {
+        method = .linear
+      }
+      let x = try curveScale("\(path).x", try req(path, f, "x"))
+      let y = try curveScale("\(path).y", try req(path, f, "y"))
+      let seeded = StaticValue.ast(
+        .array([.array([.number(x.min), .number(y.min)]), .array([.number(x.max), .number(y.max)])]))
+      let value = try valueOr(.untyped, seeded)
+      if case .staticValue(.ast(let rawKnots)) = value {
+        try validateCurveKnots("\(path).value", rawKnots)
+      }
+      return .curve(method: method, onChange: onChange, value: value, x: x, y: y)
     }
   }
 
@@ -890,7 +942,8 @@ extension Decode {
       label: try reqTextSource(path, f, "label"),
       required: try optBool(path, f, "required") ?? false,
       help: try optTextSource(path, f, "help"),
-      rule: rule)
+      rule: rule,
+      affordance: try f["affordance"].map { try affordance("\(path).affordance", $0, set: true) })
   }
 
   static func formSpec(_ path: String, _ j: JSON) throws -> FormSpec {
@@ -918,12 +971,13 @@ extension Decode {
 
   static func buttonSpec(_ path: String, _ j: JSON) throws -> ButtonSpec {
     let f = try object(path, j)
+    if let v = f["variant"] { _ = try legacyButtonVariant("\(path).variant", v) }
     return ButtonSpec(
       label: try reqTextSource(path, f, "label"),
       onClick: try reqAction(path, f, "onClick"),
-      variant: try f["variant"].map { try buttonVariant("\(path).variant", $0) } ?? .secondary,
       icon: try optString(path, f, "icon"),
-      disabled: try optBindingSlot(path, f, "disabled", .bool))
+      disabled: try optBindingSlot(path, f, "disabled", .bool),
+      affordance: try f["affordance"].map { try affordance("\(path).affordance", $0, set: false) })
   }
 
   static func selectSpec(_ path: String, _ j: JSON) throws -> SelectSpec {
@@ -946,6 +1000,13 @@ extension Decode {
     }
     let placeholderV = try optTextSource(path, f, "placeholder")
     let disabledV = try optBindingSlot(path, f, "disabled", .bool)
+    let affordanceV = try f["affordance"].map { try affordance("\(path).affordance", $0, set: true) }
+    var groupsV: [SelectOptionGroup] = []
+    if let v = f["groups"] {
+      groupsV = try array("\(path).groups", v).enumerated()
+        .map { try selectOptionGroup("\(path).groups[\($0.0)]", $0.1) }
+    }
+    try checkSelectGroups(path, source: sourceV, groups: groupsV)
     return SelectSpec(
       label: labelV,
       onChange: optClosure(f, "onChange"),
@@ -955,7 +1016,9 @@ extension Decode {
       placeholder: placeholderV,
       disabled: disabledV,
       multiple: multipleV,
-      values: values)
+      values: values,
+      affordance: affordanceV,
+      groups: groupsV)
   }
 
   static func fileUploadSpec(_ path: String, _ j: JSON) throws -> FileUploadSpec {
@@ -1195,11 +1258,10 @@ extension Decode {
     let f = try object(path, j)
     var size: IconSize = .medium
     if let v = f["size"] { size = try bareEnum("\(path).size", v, "IconSize") }
-    var tone: ToneVariant = .default
-    if let v = f["tone"] { tone = try toneVariant("\(path).tone", v) }
+    if let v = f["tone"] { _ = try toneVariant("\(path).tone", v) }
     return IconSpec(
       icon: try reqString(path, f, "icon"), size: size,
-      tone: tone, label: try optString(path, f, "label"))
+      label: try optString(path, f, "label"))
   }
 
   static func staticRows(_ path: String, _ j: JSON) throws -> StaticRows {
@@ -1213,8 +1275,9 @@ extension Decode {
       }
     var sortV: DefaultSort? = nil
     if let v = f["defaultSort"] { sortV = try defaultSort("\(path).defaultSort", v) }
+    let citations = try tableCitations(path, f["citations"], rows: rows)
     return StaticRows(
-      defaultSort: sortV, headers: headers, rows: rows,
+      citations: citations, defaultSort: sortV, headers: headers, rows: rows,
       sortable: try optBool(path, f, "sortable"))
   }
 
@@ -1234,6 +1297,15 @@ extension Decode {
         ("onEdit", "editStateKey"),
         ("behaviour", "the sibling behaviour fields; grid behaviour is not a nested record"),
         ("behavior", "the sibling behaviour fields; grid behaviour is not a nested record"),
+        ("export", "exportable — the grid's export affordance is a boolean named exportable"),
+        (
+          "exportable_csv",
+          "exportable — the format is the renderer's, not the document's; the flag names the affordance only"
+        ),
+        (
+          "downloadable",
+          "exportable — the grid's export affordance is a boolean named exportable"
+        ),
       ])
     let columns = try array("\(path).columns", try req(path, f, "columns")).enumerated()
       .map { try columnErased("\(path).columns[\($0.0)]", $0.1) }
@@ -1253,6 +1325,7 @@ extension Decode {
     let sortStateKeyV = try optString(path, f, "sortStateKey")
     let pageStateKeyV = try optString(path, f, "pageStateKey")
     let editStateKeyV = try optString(path, f, "editStateKey")
+    let editOpKeyV = try optString(path, f, "editOpKey")
     // Phase 1473 — the paginated-media pair, on Box's terms.
     let keepRowsTogetherV = try optBool(path, f, "keepRowsTogether") ?? false
     let repeatHeaderV = try optBool(path, f, "repeatHeader") ?? false
@@ -1280,6 +1353,7 @@ extension Decode {
       pageStateKey: pageStateKeyV,
       defaultSort: gridSortV,
       editStateKey: editStateKeyV,
+      editOpKey: editOpKeyV,
       reorderable: reorderableV,
       transferInKey: transferInKeyV,
       transferOutKey: transferOutKeyV,
@@ -1424,6 +1498,15 @@ extension Decode {
     case .rangeBand:
       return .rangeBand(
         range: try chartAnnotationRange("\(path).range", try req(path, f, "range")), label: label)
+    case .referenceLineX:
+      let value = try reqFloat(path, f, "value")
+      guard value.isFinite else {
+        throw wrongType(
+          "\(path).value",
+          "a FINITE JSON number — a vertical reference line names a place on the x axis, and NaN / Infinity names none"
+        )
+      }
+      return .referenceLineX(value: value, label: label)
     }
   }
 
@@ -1444,10 +1527,6 @@ extension Decode {
       xField: try reqString(path, f, "xField"),
       yFields: yFields,
       title: try optTextSource(path, f, "title"),
-      // Phase 2331 — the axis format, the axis names, the subtitle, the legend's
-      // placement, the data labels and the x scale. Each is optional and absent is
-      // the ordinary shape; this surface carries them, and what its chart arm
-      // does not yet paint is listed in docs/RENDER-PROJECTION.md.
       valueFormat: try f["valueFormat"].map { try format("\(path).valueFormat", $0) },
       xTitle: try optTextSource(path, f, "xTitle"),
       yTitle: try optTextSource(path, f, "yTitle"),
@@ -1460,6 +1539,12 @@ extension Decode {
       },
       xScale: try f["xScale"].map { try bareEnum("\(path).xScale", $0, "ChartXScale") },
       annotations: annotationsV,
+      scale: try f["scale"].map { try chartScale("\(path).scale", $0) },
+      withheldField: try optString(path, f, "withheldField"),
+      interval: try f["interval"].map { try chartInterval("\(path).interval", $0) },
+      sizeField: try optString(path, f, "sizeField"),
+      sortBy: try f["sortBy"].map { try chartSort("\(path).sortBy", $0) },
+      pathField: try optString(path, f, "pathField"),
       onPointClick: optClosure(f, "onPointClick"))
   }
 
@@ -1524,35 +1609,74 @@ extension Decode {
     }
   }
 
-  static func boxSpec(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> BoxSpec {
+  static func boxSpecOrLowered(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> NodeKind {
     let f = try object(path, j)
-    let roleStr = try string("\(path).role", try req(path, f, "role"))
-    guard let role = BoxRole(rawValue: roleStr) else {
-      throw unknownEnumCase("\(path).role", roleStr, "Group | Card | Dashboard | Separator")
+    let rawRole = try optString(path, f, "role")
+    let role: BoxRole
+    if let rawRole {
+      if rawRole == "Card" || rawRole == "Dashboard" || rawRole == "Separator" {
+        role = .section
+      } else {
+        guard let r = BoxRole(rawValue: rawRole) else {
+          throw unknownEnumCase(
+            "\(path).role", rawRole, "Group | Section | Main | Navigation | Aside | Header | Footer")
+        }
+        role = r
+      }
+    } else {
+      role = .group
     }
     let childrenV = try children(path, f, walk)
-    // Field alias: title → heading (Box is in the scoped set).
     let headingV = try optTextSourceAliased(path, f, "heading", ["title"])
     let layoutV = try boxLayout("\(path).layout", try req(path, f, "layout"))
-    // Phase 1473 — the print-break pair, omitted at `false` and never
-    // truthiness-coerced.
     let breakBeforeV = try optBool(path, f, "breakBefore") ?? false
     let keepTogetherV = try optBool(path, f, "keepTogether") ?? false
-    return BoxSpec(
-      children: childrenV,
-      heading: headingV,
-      layout: layoutV,
-      role: role,
-      keepTogether: keepTogetherV,
-      breakBefore: breakBeforeV)
+    let themeScopeV = try f["themeScope"].map { try themeScope("\(path).themeScope", $0) }
+    let keyBindingsV = try f["keyBindings"].map { try keyBindings("\(path).keyBindings", $0) } ?? []
+    switch rawRole {
+    case "Separator":
+      guard childrenV.isEmpty else {
+        throw wrongType(
+          "\(path).children",
+          "empty children list when lowering legacy BoxRole.Separator to NodeKind.Divider")
+      }
+      let orient: Orientation
+      if case .flex(direction: .vertical, _, _) = layoutV {
+        orient = .vertical
+      } else {
+        orient = .horizontal
+      }
+      return .divider(DividerSpec(label: headingV, orientation: orient))
+    case "Dashboard":
+      return .box(
+        BoxSpec(
+          children: childrenV,
+          heading: headingV,
+          layout: .auto,
+          role: .section,
+          keepTogether: keepTogetherV,
+          breakBefore: breakBeforeV,
+          themeScope: themeScopeV,
+          keyBindings: keyBindingsV))
+    default:
+      return .box(
+        BoxSpec(
+          children: childrenV,
+          heading: headingV,
+          layout: layoutV,
+          role: role,
+          keepTogether: keepTogetherV,
+          breakBefore: breakBeforeV,
+          themeScope: themeScopeV,
+          keyBindings: keyBindingsV))
+    }
   }
 
   static func legacyDashboard(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> BoxSpec {
     let f = try object(path, j)
-    // A LEGACY tag carries none of the print-break declarations by construction.
     return BoxSpec(
-      children: try children(path, f, walk), heading: nil, layout: .auto, role: .dashboard,
-      keepTogether: false, breakBefore: false)
+      children: try children(path, f, walk), heading: nil, layout: .auto, role: .section,
+      keepTogether: false, breakBefore: false, themeScope: nil, keyBindings: [])
   }
 
   static func legacyStack(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> BoxSpec {
@@ -1562,7 +1686,7 @@ extension Decode {
     return BoxSpec(
       children: try children(path, f, walk), heading: nil,
       layout: .flex(direction: direction, gap: nil, wrap: try optBool(path, f, "wrap") ?? false),
-      role: .group, keepTogether: false, breakBefore: false)
+      role: .group, keepTogether: false, breakBefore: false, themeScope: nil, keyBindings: [])
   }
 
   static func legacyGridLayout(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> BoxSpec {
@@ -1572,15 +1696,15 @@ extension Decode {
       layout: .grid(
         cols: try reqInt(path, f, "cols"), gap: nil,
         templateColumns: try optString(path, f, "templateColumns")),
-      role: .group, keepTogether: false, breakBefore: false)
+      role: .group, keepTogether: false, breakBefore: false, themeScope: nil, keyBindings: [])
   }
 
   static func legacyCard(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> BoxSpec {
     let f = try object(path, j)
     return BoxSpec(
       children: try children(path, f, walk), heading: try optTextSource(path, f, "heading"),
-      layout: .flex(direction: .vertical, gap: nil, wrap: false), role: .card,
-      keepTogether: false, breakBefore: false)
+      layout: .flex(direction: .vertical, gap: nil, wrap: false), role: .section,
+      keepTogether: false, breakBefore: false, themeScope: nil, keyBindings: [])
   }
 
   static func splitPanelSpec(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> SplitPanelSpec {
@@ -1697,7 +1821,8 @@ extension Decode {
       orientation: try bareEnum(
         "\(path).orientation", try req(path, f, "orientation"), "ScrollOrientation"),
       maxHeight: try optInt(path, f, "maxHeight"),
-      maxWidth: try optInt(path, f, "maxWidth"))
+      maxWidth: try optInt(path, f, "maxWidth"),
+      followEnd: try optBool(path, f, "followEnd") ?? false)
   }
 
   // ── Structural ─────────────────────────────────────────────────────────────
@@ -1826,7 +1951,16 @@ extension Decode {
     // here until its arm is written.
     switch tag {
     // Layout.
-    case .box: return .box(try boxSpec(path, j, walk))
+    case .box: return try boxSpecOrLowered(path, j, walk)
+    case .divider:
+      let orient: Orientation
+      if let o = f["orientation"] {
+        orient = try orientation("\(path).orientation", o)
+      } else {
+        orient = .horizontal
+      }
+      return .divider(
+        DividerSpec(label: try optTextSourceAliased(path, f, "label", ["title"]), orientation: orient))
     case .splitPanel: return .splitPanel(try splitPanelSpec(path, j, walk))
     case .tabs: return .tabs(try tabsSpec(path, j, walk))
     case .stepper: return .stepper(try stepperSpec(path, j, walk))
@@ -1836,6 +1970,7 @@ extension Decode {
     case .scrollArea: return .scrollArea(try scrollAreaSpec(path, j, walk))
     // Display.
     case .heading: return .heading(try headingSpec(path, j))
+    case .text: return .text(TextSpec(text: try reqTextSource(path, f, "text")))
     case .markdown: return .markdown(try markdownSpec(path, j))
     case .metric: return .metric(try metricSpec(path, j))
     case .badge: return .badge(try badgeSpec(path, j))
@@ -2008,22 +2143,24 @@ extension Decode {
 
   static func semanticStyle(_ path: String, _ j: JSON) throws -> SemanticStyle {
     let f = try object(path, j)
+    let appearance: Appearance =
+      try f["appearance"].map { try bareEnum("\(path).appearance", $0, "Appearance") } ?? .auto
     let role: StyleRole =
       try f["role"].map { try bareEnum("\(path).role", $0, "StyleRole") } ?? .none
+    let surface: SurfaceRole =
+      try f["surface"].map { try bareEnum("\(path).surface", $0, "SurfaceRole") } ?? .auto
     let voice: FontVoice =
       try f["voice"].map { try bareEnum("\(path).voice", $0, "FontVoice") } ?? .default
-    // Phase 460 — tone/weight/emphasis omitted-when-default (as role/voice).
-    // Phase 1472 — omitted at `auto`, the inherited direction. Neither a
-    // non-string nor an unrecognised token falls back to `auto`: a document
-    // declaring a direction the host cannot read must not be rendered in the
-    // opposite one in silence.
     let direction: TextDirection =
       try f["direction"].map { try bareEnum("\(path).direction", $0, "TextDirection") } ?? .auto
     return SemanticStyle(
+      appearance: appearance,
       direction: direction,
       emphasis: try optEmphasisDefault(path, f, "emphasis"),
       role: role,
-      tone: try optToneDefault(path, f, "tone"), voice: voice,
+      surface: surface,
+      tone: try optToneDefault(path, f, "tone"),
+      voice: voice,
       weight: try optWeightDefault(path, f, "weight"))
   }
 
@@ -2097,11 +2234,13 @@ extension Decode {
     if id.isEmpty {
       throw err(.emptyNodeId, "\(path).id", "Node id is empty")
     }
-    let kind = try nodeKind("\(path).kind", try req(path, f, "kind"), walk)
+    let kindValue = try req(path, f, "kind")
+    let kind = try nodeKind("\(path).kind", kindValue, walk)
     let state: StateBehaviour =
       try f["state"].map { try stateBehaviour("\(path).state", $0, walk) } ?? .empty
-    let style: SemanticStyle =
+    var style: SemanticStyle =
       try f["style"].map { try semanticStyle("\(path).style", $0) } ?? .default
+    liftLegacyKindStyle(kindValue, into: &style)
     let accessibilityV: Accessibility? =
       try f["accessibility"].map { try accessibility("\(path).accessibility", $0) }
     // §3.1 (Phase 1112) — the tooltip trait, on the ENVELOPE beside
@@ -2120,5 +2259,579 @@ extension Decode {
     return Node(
       id: id, kind: kind, state: state, style: style, accessibility: accessibilityV,
       tooltip: tooltipV, fallback: fallbackV)
+  }
+
+  private static func metricComparison(_ path: String, _ j: JSON) throws -> MetricComparison {
+    let f = try object(path, j)
+    return MetricComparison(
+      label: try reqTextSource(path, f, "label"),
+      value: try reqBindingSlot(path, f, "value", .float),
+      format: try optCellFormatDefault(path, f, "format"),
+      polarity: try optTrendPolarityDefault(path, f, "polarity"))
+  }
+
+  private static func affordance(_ path: String, _ j: JSON, set: Bool) throws -> Affordance {
+    let f = try object(path, j)
+    func slotCount(_ pattern: String) -> Int? {
+      let stripped = pattern.replacingOccurrences(of: "{value}", with: "")
+      if stripped.contains("{") || stripped.contains("}") { return nil }
+      return (pattern.count - stripped.count) / "{value}".count
+    }
+    var patterns: [String] = []
+    if let pVal = f["patterns"] {
+      patterns = try array("\(path).patterns", pVal).enumerated().map { (i, item) in
+        let p = try string("\(path).patterns[\(i)]", item)
+        let want = set ? 1 : 0
+        guard !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, slotCount(p) == want else {
+          throw wrongType(
+            "\(path).patterns[\(i)]",
+            set ? "a set pattern naming exactly one {value} slot" : "a click pattern naming no slot")
+        }
+        return p
+      }
+    }
+    var readPatterns: [String] = []
+    if let rpVal = f["readPatterns"] {
+      readPatterns = try array("\(path).readPatterns", rpVal).enumerated().map { (i, item) in
+        let p = try string("\(path).readPatterns[\(i)]", item)
+        guard !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, slotCount(p) == 0 else {
+          throw wrongType("\(path).readPatterns[\(i)]", "a read pattern naming no slot")
+        }
+        return p
+      }
+    }
+    var aliases: [AffordanceAlias] = []
+    if let aVal = f["aliases"] {
+      aliases = try array("\(path).aliases", aVal).enumerated().map { (i, item) in
+        let ap = "\(path).aliases[\(i)]"
+        let ao = try object(ap, item)
+        return AffordanceAlias(
+          alias: try reqString(ap, ao, "alias"),
+          value: try reqString(ap, ao, "value"))
+      }
+    }
+    return Affordance(
+      patterns: patterns,
+      readPatterns: readPatterns,
+      aliases: aliases,
+      description: try optString(path, f, "description"),
+      clearable: try optBool(path, f, "clearable") ?? false,
+      neverControllable: try optBool(path, f, "neverControllable") ?? false)
+  }
+
+  private static func selectOptionGroup(_ path: String, _ j: JSON) throws -> SelectOptionGroup {
+    let f = try object(path, j)
+    let values = try array("\(path).values", try req(path, f, "values")).enumerated().map {
+      try string("\(path).values[\($0.0)]", $0.1)
+    }
+    return SelectOptionGroup(label: try reqString(path, f, "label"), values: values)
+  }
+
+  private static func checkSelectGroups(
+    _ path: String, source: Binding, groups: [SelectOptionGroup]
+  ) throws {
+    if groups.isEmpty { return }
+    let known: Set<String>?
+    if case .staticValue(.options(let opts)) = source,
+      !opts.contains(where: { $0.value == OPAQUE })
+    {
+      known = Set(opts.map(\.value))
+    } else {
+      known = nil
+    }
+    var seen: [String: (Int, String)] = [:]
+    for (gi, group) in groups.enumerated() {
+      for (vi, v) in group.values.enumerated() {
+        let at = "\(path).groups[\(gi)].values[\(vi)]"
+        if let first = seen[v] {
+          throw wrongType(
+            at, "a unique option value ('\(v)' is already named by group \(first.0) ('\(first.1)'))")
+        }
+        if let known, !known.contains(v) {
+          throw wrongType(at, "an option value carried by this Select ('\(v)' is not an option)")
+        }
+        seen[v] = (gi, group.label)
+      }
+    }
+  }
+
+  private static func markdownCitations(_ path: String, _ raw: JSON?) throws -> [MarkdownCitation] {
+    guard let raw else { return [] }
+    let items = try array("\(path).citations", raw)
+    guard !items.isEmpty else {
+      throw wrongType("\(path).citations", "a non-empty citation list, or no member at all")
+    }
+    var seenNames: Set<String> = []
+    return try items.enumerated().map { (i, item) in
+      let cp = "\(path).citations[\(i)]"
+      let o = try object(cp, item)
+      let name = try reqString(cp, o, "name")
+      let isToken = !name.isEmpty && name.unicodeScalars.allSatisfy { s in
+        (s.value >= 65 && s.value <= 90) || (s.value >= 97 && s.value <= 122)
+          || (s.value >= 48 && s.value <= 57) || s == "-" || s == "_"
+      }
+      guard isToken else {
+        throw wrongType("\(cp).name", "a citation name of letters, digits, '-' and '_'")
+      }
+      guard seenNames.insert(name).inserted else {
+        throw wrongType("\(cp).name", "a citation name no other citation in this list uses")
+      }
+      let reference = try reqString(cp, o, "reference")
+      let label = try optTextSource(cp, o, "label")
+      return MarkdownCitation(label: label, name: name, reference: reference)
+    }
+  }
+
+  private static func tableCitations(
+    _ path: String, _ raw: JSON?, rows: [[TextSource]]
+  ) throws -> [TableCitation] {
+    guard let raw else { return [] }
+    let items = try array("\(path).citations", raw)
+    guard !items.isEmpty else {
+      throw wrongType("\(path).citations", "a non-empty citation list, or no member at all")
+    }
+    struct CellKey: Hashable {
+      let row: Int
+      let col: Int
+    }
+    var seenCells: Set<CellKey> = []
+    return try items.enumerated().map { (i, item) in
+      let cp = "\(path).citations[\(i)]"
+      let o = try object(cp, item)
+      let row = try reqInt(cp, o, "row")
+      let column = try reqInt(cp, o, "column")
+      let reference = try reqString(cp, o, "reference")
+      let label = try optTextSource(cp, o, "label")
+      guard row >= 0 && row < rows.count else {
+        throw wrongType("\(cp).row", "a row index this table has")
+      }
+      guard column >= 0 && column < rows[row].count else {
+        throw wrongType("\(cp).column", "a column index the cited row has")
+      }
+      guard seenCells.insert(CellKey(row: row, col: column)).inserted else {
+        throw wrongType(cp, "a cell no other citation in this list names")
+      }
+      return TableCitation(column: column, label: label, reference: reference, row: row)
+    }
+  }
+
+  private static func chartScale(_ path: String, _ j: JSON) throws -> ChartScale {
+    let f = try object(path, j)
+    switch try unionTag(path, try disc(path, f), ChartScaleTag.self) {
+    case .sequential:
+      return .sequential(min: try optFloat(path, f, "min"), max: try optFloat(path, f, "max"))
+    case .diverging:
+      return .diverging(
+        midpoint: try optFloat(path, f, "midpoint"),
+        min: try optFloat(path, f, "min"),
+        max: try optFloat(path, f, "max"))
+    }
+  }
+
+  private static func chartInterval(_ path: String, _ j: JSON) throws -> ChartInterval {
+    let f = try object(path, j)
+    return ChartInterval(low: try reqString(path, f, "low"), high: try reqString(path, f, "high"))
+  }
+
+  private static func chartSort(_ path: String, _ j: JSON) throws -> ChartSort {
+    let f = try object(path, j)
+    return ChartSort(
+      field: try reqString(path, f, "field"),
+      direction: try bareEnum("\(path).direction", try req(path, f, "direction"), "SortDirection"))
+  }
+
+  private static func rangePair(_ path: String, _ j: JSON) throws -> RangePair {
+    let f = try object(path, j)
+    return RangePair(max: try reqFloat(path, f, "max"), min: try reqFloat(path, f, "min"))
+  }
+
+  private static func curveScale(_ path: String, _ j: JSON) throws -> RangePair {
+    let pair = try rangePair(path, j)
+    guard pair.min.isFinite && pair.max.isFinite && pair.min < pair.max else {
+      throw wrongType(path, "a scale {max, min} with finite ends and min below max")
+    }
+    return pair
+  }
+
+  private static func validateCurveKnots(_ path: String, _ raw: JSON) throws {
+    let items = try array(path, raw)
+    var knots: [(Double, Double)] = []
+    knots.reserveCapacity(items.count)
+    for (k, item) in items.enumerated() {
+      guard case .array(let pair) = item, pair.count == 2 else {
+        throw wrongType(path, "knot \(k) is not an [x, y] pair of numbers")
+      }
+      do {
+        let x = try float(path, pair[0])
+        let y = try float(path, pair[1])
+        knots.append((x, y))
+      } catch {
+        throw wrongType(path, "knot \(k) is not an [x, y] pair of numbers")
+      }
+    }
+    guard knots.count >= 2 else {
+      throw wrongType(path, "\(knots.count) knot(s); a curve needs at least two")
+    }
+    for k in 0..<knots.count {
+      let (x, y) = knots[k]
+      guard x.isFinite && y.isFinite else {
+        throw wrongType(path, "knot \(k) is not finite")
+      }
+      if k > 0 {
+        let (px, py) = knots[k - 1]
+        guard x > px else {
+          throw wrongType(path, "knot \(k)'s x does not strictly increase on knot \(k - 1)'s")
+        }
+        let dx = x - px
+        let dy = y - py
+        guard dx.isFinite && dy.isFinite && (dy / dx).isFinite else {
+          throw wrongType(path, "segment from knot \(k - 1) to knot \(k) overflows")
+        }
+      }
+    }
+  }
+
+  private static func drawingAxisBinding(
+    _ path: String, _ j: JSON, isZoom: Bool
+  ) throws -> DrawingAxisBinding {
+    let f = try object(path, j)
+    let stateKey = try reqString(path, f, "stateKey")
+    guard !stateKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      throw wrongType("\(path).stateKey", "a non-empty stateKey string")
+    }
+    guard !stateKey.hasPrefix("host.") else {
+      throw wrongType("\(path).stateKey", "a stateKey outside the host-reserved 'host.' prefix")
+    }
+    let initial = try optFloat(path, f, "initial")
+    if let initial, !initial.isFinite {
+      throw wrongType("\(path).initial", "a finite JSON number")
+    }
+    let min = try optFloat(path, f, "min")
+    if let min, !min.isFinite {
+      throw wrongType("\(path).min", "a finite JSON number")
+    }
+    let max = try optFloat(path, f, "max")
+    if let max, !max.isFinite {
+      throw wrongType("\(path).max", "a finite JSON number")
+    }
+    let sensitivity = try optFloat(path, f, "sensitivity")
+    if let sensitivity {
+      guard sensitivity.isFinite && sensitivity != 0 else {
+        throw wrongType("\(path).sensitivity", "a finite non-zero sensitivity factor")
+      }
+    }
+    let step = try optFloat(path, f, "step")
+    if let step {
+      guard step.isFinite && step > 0 else {
+        throw wrongType("\(path).step", "a finite strictly-positive step (> 0)")
+      }
+    }
+    if isZoom {
+      if let min, min <= 0 {
+        throw wrongType("\(path).min", "a strictly-positive zoom minimum (> 0)")
+      }
+      if let max, max <= 0 {
+        throw wrongType("\(path).max", "a strictly-positive zoom maximum (> 0)")
+      }
+      let effMin = min ?? 0.25
+      let effMax = max ?? 4.0
+      guard effMin <= effMax else {
+        throw wrongType(path, "ordered effective zoom bounds (min <= max)")
+      }
+      if let initial, initial < effMin || initial > effMax {
+        throw wrongType("\(path).initial", "a zoom initial value inside effective bounds")
+      }
+    } else {
+      if let min, let max, min > max {
+        throw wrongType(path, "ordered bounds (min <= max)")
+      }
+      if let initial {
+        if let min, initial < min {
+          throw wrongType("\(path).initial", "an initial value within declared [min, max] bounds")
+        }
+        if let max, initial > max {
+          throw wrongType("\(path).initial", "an initial value within declared [min, max] bounds")
+        }
+      }
+    }
+    return DrawingAxisBinding(
+      initial: initial, max: max, min: min, sensitivity: sensitivity, stateKey: stateKey, step: step)
+  }
+
+  private static func drawingManipulation(_ path: String, _ j: JSON) throws -> DrawingManipulation {
+    let f = try object(path, j)
+    let x = try f["x"].map { try drawingAxisBinding("\(path).x", $0, isZoom: false) }
+    let y = try f["y"].map { try drawingAxisBinding("\(path).y", $0, isZoom: false) }
+    let panX = try f["panX"].map { try drawingAxisBinding("\(path).panX", $0, isZoom: false) }
+    let panY = try f["panY"].map { try drawingAxisBinding("\(path).panY", $0, isZoom: false) }
+    let zoom = try f["zoom"].map { try drawingAxisBinding("\(path).zoom", $0, isZoom: true) }
+    let reset = try optBool(path, f, "reset") ?? false
+    let channels: [(String, DrawingAxisBinding)] = [
+      x.map { ("x", $0) }, y.map { ("y", $0) }, panX.map { ("panX", $0) },
+      panY.map { ("panY", $0) }, zoom.map { ("zoom", $0) },
+    ].compactMap { $0 }
+    guard !channels.isEmpty else {
+      throw wrongType(path, "at least one manipulation channel ('x', 'y', 'panX', 'panY', or 'zoom')")
+    }
+    var seen: [String: String] = [:]
+    for (ch, b) in channels {
+      if let first = seen[b.stateKey] {
+        throw wrongType(
+          "\(path).\(ch).stateKey",
+          "a unique stateKey across manipulation channels ('\(b.stateKey)' is already bound by '\(first)')")
+      }
+      seen[b.stateKey] = ch
+    }
+    return DrawingManipulation(panX: panX, panY: panY, reset: reset, x: x, y: y, zoom: zoom)
+  }
+
+  private static func drawingHandles(_ path: String, _ raw: JSON?) throws -> [DrawingHandle] {
+    guard let raw else { return [] }
+    let items = try array(path, raw)
+    guard items.count <= 64 else {
+      throw wrongType(path, "at most 64 handles (got \(items.count))")
+    }
+    let handles: [DrawingHandle] = try items.enumerated().map { (i, item) in
+      let hp = "\(path)[\(i)]"
+      let f = try object(hp, item)
+      let id = try reqString(hp, f, "id")
+      guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw wrongType("\(hp).id", "a non-empty handle id string")
+      }
+      let label = try reqTextSource(hp, f, "label")
+      let xStateKey = try optString(hp, f, "xStateKey")
+      if let xk = xStateKey {
+        guard !xk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          throw wrongType("\(hp).xStateKey", "a non-empty stateKey string")
+        }
+        guard !xk.hasPrefix("host.") else {
+          throw wrongType("\(hp).xStateKey", "a stateKey outside 'host.'")
+        }
+      }
+      let yStateKey = try optString(hp, f, "yStateKey")
+      if let yk = yStateKey {
+        guard !yk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          throw wrongType("\(hp).yStateKey", "a non-empty stateKey string")
+        }
+        guard !yk.hasPrefix("host.") else {
+          throw wrongType("\(hp).yStateKey", "a stateKey outside 'host.'")
+        }
+      }
+      guard xStateKey != nil || yStateKey != nil else {
+        throw wrongType(hp, "at least one bound axis ('xStateKey' or 'yStateKey')")
+      }
+      if let xk = xStateKey, let yk = yStateKey, xk == yk {
+        throw wrongType("\(hp).yStateKey", "a distinct yStateKey from xStateKey")
+      }
+      func readCoord(_ coordName: String, _ boundsName: String) throws -> (Double?, RangePair?) {
+        let c = try optFloat(hp, f, coordName)
+        if let c, !c.isFinite {
+          throw wrongType("\(hp).\(coordName)", "a finite JSON number")
+        }
+        var b: RangePair? = nil
+        if let bv = f[boundsName] {
+          let bp = "\(hp).\(boundsName)"
+          let bo = try object(bp, bv)
+          let lo = try reqFloat(bp, bo, "min")
+          guard lo.isFinite else { throw wrongType("\(bp).min", "a finite JSON number") }
+          let hi = try reqFloat(bp, bo, "max")
+          guard hi.isFinite else { throw wrongType("\(bp).max", "a finite JSON number") }
+          guard lo <= hi else { throw wrongType(bp, "ordered bounds (min <= max)") }
+          if let c, c < lo || c > hi {
+            throw wrongType("\(hp).\(coordName)", "a coordinate inside declared \(boundsName)")
+          }
+          b = RangePair(max: hi, min: lo)
+        }
+        return (c, b)
+      }
+      let (x, xBounds) = try readCoord("x", "xBounds")
+      let (y, yBounds) = try readCoord("y", "yBounds")
+      let step = try optFloat(hp, f, "step")
+      if let step, !step.isFinite || step <= 0 {
+        throw wrongType("\(hp).step", "a finite strictly-positive step (> 0)")
+      }
+      let hitRadius = try optFloat(hp, f, "hitRadius")
+      if let hitRadius, !hitRadius.isFinite || hitRadius <= 0 {
+        throw wrongType("\(hp).hitRadius", "a finite strictly-positive hitRadius (> 0)")
+      }
+      return DrawingHandle(
+        hitRadius: hitRadius, id: id, label: label, step: step,
+        x: x, xBounds: xBounds, xStateKey: xStateKey,
+        y: y, yBounds: yBounds, yStateKey: yStateKey)
+    }
+    var seenIds: Set<String> = []
+    var seenKeys: [String: String] = [:]
+    for (idx, h) in handles.enumerated() {
+      guard seenIds.insert(h.id).inserted else {
+        throw wrongType("\(path)[\(idx)].id", "a unique handle id")
+      }
+      for (field, key) in [("xStateKey", h.xStateKey), ("yStateKey", h.yStateKey)] {
+        if let key {
+          if let owner = seenKeys[key] {
+            throw wrongType(
+              "\(path)[\(idx)].\(field)",
+              "a unique stateKey across handles (already bound by '\(owner)')")
+          }
+          seenKeys[key] = "handles[\(idx)].\(field)"
+        }
+      }
+    }
+    return handles
+  }
+
+  private static func checkDrawingCrossSlot(
+    _ path: String, handles: [DrawingHandle], manipulation: DrawingManipulation?
+  ) throws {
+    guard !handles.isEmpty, let m = manipulation else { return }
+    var manipKeys: [String: String] = [:]
+    if let b = m.x { manipKeys[b.stateKey] = "manipulation.x" }
+    if let b = m.y { manipKeys[b.stateKey] = "manipulation.y" }
+    if let b = m.panX { manipKeys[b.stateKey] = "manipulation.panX" }
+    if let b = m.panY { manipKeys[b.stateKey] = "manipulation.panY" }
+    if let b = m.zoom { manipKeys[b.stateKey] = "manipulation.zoom" }
+    for (idx, h) in handles.enumerated() {
+      for (field, key) in [("xStateKey", h.xStateKey), ("yStateKey", h.yStateKey)] {
+        if let key, let owner = manipKeys[key] {
+          throw wrongType(
+            "\(path).handles[\(idx)].\(field)",
+            "a unique stateKey across manipulation and handles ('\(key)' is already bound by '\(owner)')")
+        }
+      }
+    }
+  }
+
+  private static func themeScope(_ path: String, _ j: JSON) throws -> [String: String] {
+    let f = try object(path, j)
+    var out: [String: String] = [:]
+    for (k, raw) in f.sorted(by: { $0.key < $1.key }) {
+      let entryPath = "\(path).\(k)"
+      let v = try string(entryPath, raw)
+      guard isFuaranCustomPropertyName(k) else {
+        throw wrongType(entryPath, "themeScope property name matching '^--fuaran-[a-z0-9-]+$'")
+      }
+      if v.unicodeScalars.count > WireLimits.maxStringLength {
+        throw err(
+          .limitExceeded, entryPath,
+          "themeScope value for '\(k)' exceeds maxStringLength (\(WireLimits.maxStringLength))")
+      }
+      guard isSafeThemeScopeValue(v) else {
+        throw wrongType(entryPath, "non-empty safe CSS custom property value")
+      }
+      out[k] = v
+    }
+    return out
+  }
+
+  private static func isFuaranCustomPropertyName(_ name: String) -> Bool {
+    guard name.hasPrefix("--fuaran-") else { return false }
+    let rest = name.dropFirst("--fuaran-".count)
+    return !rest.isEmpty && rest.unicodeScalars.allSatisfy { s in
+      (s.value >= 97 && s.value <= 122) || (s.value >= 48 && s.value <= 57) || s == "-"
+    }
+  }
+
+  private static func isSafeThemeScopeValue(_ value: String) -> Bool {
+    guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+    var stack: [Character] = []
+    for ch in value {
+      if ch == ";" || ch == "{" || ch == "}" || ch == "\\" || ch == "<" || ch == ">" {
+        return false
+      }
+      for scalar in ch.unicodeScalars {
+        if scalar.value < 0x20 || scalar.value == 0x7f { return false }
+      }
+      switch ch {
+      case "(": stack.append(")")
+      case "[": stack.append("]")
+      case "{": stack.append("}")
+      case ")", "]", "}":
+        guard let expected = stack.popLast(), expected == ch else { return false }
+      default: break
+      }
+    }
+    guard stack.isEmpty, !value.contains("/*") else { return false }
+    let squashed = String(value.filter { !$0.isWhitespace }).lowercased()
+    for fnName in ["url(", "expression(", "image-set(", "src(", "cross-fade("] {
+      if squashed.contains(fnName) { return false }
+    }
+    return true
+  }
+
+  private static func keyBindings(_ path: String, _ j: JSON) throws -> [KeyBinding] {
+    let items = try array(path, j)
+    var seen: Set<BoxKey> = []
+    return try items.enumerated().map { (i, item) in
+      let kp = "\(path)[\(i)]"
+      let o = try object(kp, item)
+      let key: BoxKey = try bareEnum("\(kp).key", try req(kp, o, "key"), "BoxKey")
+      guard seen.insert(key).inserted else {
+        throw wrongType("\(kp).key", "unique BoxKey entries across Box.keyBindings")
+      }
+      return KeyBinding(action: try reqAction(kp, o, "action"), key: key)
+    }
+  }
+
+  private static func liftLegacyKindStyle(_ kindValue: JSON, into style: inout SemanticStyle) {
+    guard case .object(let k) = kindValue, case .string(let tag)? = k["$type"] else { return }
+    func liftTone(_ t: ToneVariant) {
+      if style.tone == .default && t != .default { style.tone = t }
+    }
+    func liftAppearance(_ a: Appearance) {
+      if style.appearance == .auto && a != .auto { style.appearance = a }
+    }
+    let isCardBox = (tag == "Card") || (tag == "Box" && k["role"] == .string("Card"))
+    if isCardBox {
+      if style.surface == .auto { style.surface = .region }
+      if style.appearance == .auto { style.appearance = .outline }
+      return
+    }
+    switch tag {
+    case "Badge":
+      if let raw = k["variant"], let t = try? legacyBadgeVariant("$.kind.variant", raw) {
+        liftTone(t)
+      }
+    case "Button":
+      if let raw = k["variant"], let (t, a) = try? legacyButtonVariant("$.kind.variant", raw) {
+        liftTone(t)
+        liftAppearance(a)
+      }
+    case "Heading":
+      if let raw = k["variant"], let r = try? legacyHeadingVariant("$.kind.variant", raw),
+        style.role == .none && r != .none
+      {
+        style.role = r
+      }
+    case "Callout", "Progress", "Toast", "Icon":
+      if let raw = k["tone"], let t = try? toneVariant("$.kind.tone", raw) {
+        liftTone(t)
+      }
+    case "Metric":
+      if let raw = k["tone"], let t = try? toneVariant("$.kind.tone", raw) { liftTone(t) }
+      if let raw = k["weight"],
+        let w: StyleWeight = try? bareEnum("$.kind.weight", raw, "StyleWeight"),
+        style.weight == .standard && w != .standard
+      {
+        style.weight = w
+      }
+      if let raw = k["emphasis"], let e = try? emphasisEnum("$.kind.emphasis", raw),
+        style.emphasis == .normal && e != .normal
+      {
+        style.emphasis = e
+      }
+    case "Fact":
+      if let raw = k["tone"], let t = try? toneVariant("$.kind.tone", raw) { liftTone(t) }
+      if let raw = k["emphasis"], (try? emphasisFlag("$.kind.emphasis", raw)) == true,
+        style.emphasis == .normal
+      {
+        style.emphasis = .loud
+      }
+    case "LabelValueRow":
+      if let raw = k["emphasis"], (try? emphasisFlag("$.kind.emphasis", raw)) == true,
+        style.emphasis == .normal
+      {
+        style.emphasis = .loud
+      }
+    default: break
+    }
   }
 }

@@ -570,11 +570,13 @@ final class GeneratedModelTests: XCTestCase {
 
   /// A dialect entry that the rules would now produce on their own is REFUSED.
   func testAnEntryTheRulesNowProduceIsRefused() throws {
-    // `Select.multiple` is optional in the IDL and total (`Bool`) by dialect; were
-    // the IDL to make it required, the rules would produce `Bool` themselves.
-    let message = refusal(try perturbed(kind: "Select", field: "multiple", optionality: "required"))
+    // `Custom.exposedNodeIds` is optional in the IDL and total (`[String]`) by
+    // dialect; were the IDL to make it required, the rules would produce
+    // `[String]` themselves.
+    let message = refusal(
+      try perturbed(kind: "Custom", field: "exposedNodeIds", optionality: "required"))
     XCTAssertNotNil(message, "the generator accepted an entry the rules already produce")
-    XCTAssertTrue(message?.contains("kind Select.multiple") == true, message ?? "")
+    XCTAssertTrue(message?.contains("kind Custom.exposedNodeIds") == true, message ?? "")
     XCTAssertTrue(message?.contains("what the rules produce") == true, message ?? "")
   }
 

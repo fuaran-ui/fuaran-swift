@@ -308,10 +308,6 @@ let modelDocs: [String: String] = [
   sorts object keys and never array elements. (Ascending-by-width is a
   RENDER-time ordering; see `orderedForPresentation` in the renderer.)
   """#,
-  "kind LabelValueRow.emphasis": #"""
-  The behavioural bool (is this row emphasised?) — 0.2.2 omitted-when-false;
-  distinct from the `Emphasis` style enum.
-  """#,
   "kind LabelValueRow.value": #"""
   0.2.0 rename law — scalar displayed value ⇒ `value` (`data` alias kept).
   """#,

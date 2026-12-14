@@ -326,7 +326,7 @@ extension EmbedSpec {
   /// `embedFramePlan`, which omits the source entirely and records the refusal
   /// as a separate fact.
   public var sanitizedSrc: SanitizedUrl {
-    guard let literal = src.literalString else { return .dynamic }
+    guard let literal = src?.literalString else { return .dynamic }
     return FuaranUrlPolicy.classifyEmbed(literal)
   }
 }

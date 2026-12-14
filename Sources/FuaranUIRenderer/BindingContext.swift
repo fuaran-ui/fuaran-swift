@@ -63,6 +63,64 @@ public struct BindingContext: Sendable {
 
   public static let empty = BindingContext()
 
+  /// Return the raw JSON value backing a static or state-bound source when available locally.
+  public func resolveJSON(_ binding: Binding) -> JSON? {
+    switch binding {
+    case .staticValue(.ast(let j)): return j
+    case .state(let key, let defaultValue):
+      if let v = state[key] { return v }
+      if case .ast(let j) = defaultValue { return j }
+      return nil
+    default: return nil
+    }
+  }
+
+  /// Resolve a `Select.source` binding to its ordered option items when locally available.
+  public func resolveSelectOptions(_ binding: Binding) -> [SelectOptionItem] {
+    switch binding {
+    case .staticValue(let sv): return selectOptionsFromStatic(sv)
+    case .state(let key, let defaultValue):
+      if let v = state[key] { return selectOptionsFromJSON(v) }
+      return selectOptionsFromStatic(defaultValue)
+    default: return []
+    }
+  }
+
+  private func selectOptionsFromStatic(_ value: StaticValue) -> [SelectOptionItem] {
+    switch value {
+    case .options(let opts):
+      return opts.filter { $0.value != "<opaque>" }.map {
+        SelectOptionItem(value: $0.value, label: resolveText($0.label))
+      }
+    case .stringList(let xs):
+      return xs.filter { $0 != "<opaque>" }.map { SelectOptionItem(value: $0, label: $0) }
+    case .ast(let j): return selectOptionsFromJSON(j)
+    default: return []
+    }
+  }
+
+  private func selectOptionsFromJSON(_ value: JSON) -> [SelectOptionItem] {
+    guard case .array(let arr) = value else { return [] }
+    var items: [SelectOptionItem] = []
+    for item in arr {
+      switch item {
+      case .string(let s):
+        if s != "<opaque>" { items.append(SelectOptionItem(value: s, label: s)) }
+      case .object(let obj):
+        guard case .string(let v)? = obj["value"], v != "<opaque>" else { continue }
+        let label: String
+        if case .string(let l)? = obj["label"] {
+          label = l
+        } else {
+          label = v
+        }
+        items.append(SelectOptionItem(value: v, label: label))
+      default: break
+      }
+    }
+    return items
+  }
+
   /// Resolve a `Binding` to a display string. Exhaustive over the sealed DU.
   public func resolve(_ binding: Binding) -> String {
     switch binding {
@@ -324,9 +382,11 @@ func formatCellValue(_ text: String, _ format: CellFormat) -> String {
   guard let n = Double(text) else { return text }
   switch format {
   case .none, .dateTime, .custom: return text
-  case .number(let decimals): return String(format: "%.\(decimals ?? 0)f", locale: nil, n)
-  case .currency(let code): return "\(code) \(String(format: "%.2f", locale: nil, n))"
-  case .percent(let decimals): return String(format: "%.\(decimals ?? 0)f%%", locale: nil, n * 100)
+  case .number(let decimals, _): return String(format: "%.\(decimals ?? 0)f", locale: nil, n)
+  case .currency(let code, let decimals, _):
+    return "\(code) \(String(format: "%.\(decimals ?? 2)f", locale: nil, n))"
+  case .percent(let decimals, _):
+    return String(format: "%.\(decimals ?? 0)f%%", locale: nil, n * 100)
   case .significantDigits(let digits): return String(format: "%.\(digits)g", locale: nil, n)
   case .duration(let unit, let style): return formatDuration(n, unit, style)
   // Relative time needs a REFERENCE instant to be relative to, which is host state
@@ -335,6 +395,58 @@ func formatCellValue(_ text: String, _ format: CellFormat) -> String {
   // would disagree with the host the moment one exists.
   case .relativeTime(let unit): return "\(text) \(unit.rawValue.lowercased())"
   }
+}
+
+public struct SelectOptionItem: Equatable, Sendable {
+  public let value: String
+  public let label: String
+
+  public init(value: String, label: String) {
+    self.value = value
+    self.label = label
+  }
+}
+
+public struct SelectOptionSection: Equatable, Sendable {
+  public let label: String?
+  public let options: [SelectOptionItem]
+
+  public init(label: String?, options: [SelectOptionItem]) {
+    self.label = label
+    self.options = options
+  }
+}
+
+/// Partition decoded `Select` options into labelled sections in declared group order,
+/// preserving `source` order within each group and placing ungrouped items last under
+/// a `nil` section label (WIRE_FORMAT §3.6 / Phase 2574).
+public func selectOptionSections(
+  items: [SelectOptionItem], groups: [SelectOptionGroup]
+) -> [SelectOptionSection] {
+  if items.isEmpty { return [] }
+  if groups.isEmpty { return [SelectOptionSection(label: nil, options: items)] }
+  let groupedValues = Set(groups.flatMap { $0.values })
+  var sections: [SelectOptionSection] = []
+  for group in groups {
+    let want = Set(group.values)
+    let matched = items.filter { want.contains($0.value) }
+    if !matched.isEmpty {
+      sections.append(SelectOptionSection(label: group.label, options: matched))
+    }
+  }
+  let ungrouped = items.filter { !groupedValues.contains($0.value) }
+  if !ungrouped.isEmpty {
+    sections.append(SelectOptionSection(label: nil, options: ungrouped))
+  }
+  return sections
+}
+
+public func selectOptionSections(
+  sourceJSON: JSON?, groups: [SelectOptionGroup]
+) -> [SelectOptionSection] {
+  guard let sourceJSON else { return [] }
+  let items = BindingContext.empty.resolveSelectOptions(.staticValue(.ast(sourceJSON)))
+  return selectOptionSections(items: items, groups: groups)
 }
 
 /// Lower a `TonedPill` cell for one row: the named field's text IS the pill's

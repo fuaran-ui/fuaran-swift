@@ -242,7 +242,10 @@ extension Decode {
     var sawOther = false
     for v in values {
       switch v {
-      case .number(let n) where n == n.rounded(.towardZero): sawInt = true
+      case .number(let n)
+        where n.isFinite && n == n.rounded(.towardZero) && n >= -2_147_483_648.0
+          && n <= 2_147_483_647.0:
+        sawInt = true
       case .number: sawFloat = true
       case .bool: sawBool = true
       case .string: sawStr = true
@@ -286,7 +289,12 @@ extension Decode {
 
   static func columnCell(_ path: String, _ ty: ColumnType, _ v: JSON) throws -> Cell {
     switch (ty, v) {
-    case (.int, .number(let n)): return .int(Int(n.rounded(.towardZero)))
+    case (.int, .number(let n)):
+      guard n.isFinite, n == n.rounded(.towardZero), n >= -2_147_483_648.0, n <= 2_147_483_647.0
+      else {
+        throw wrongType(path, "signed 32-bit integer")
+      }
+      return .int(Int(n))
     case (.float, .number(let n)): return .float(n)
     case (.bool, .bool(let b)): return .bool(b)
     case (.string, .string(let s)): return .str(s)

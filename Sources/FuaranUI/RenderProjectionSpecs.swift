@@ -274,7 +274,7 @@ extension Decode {
       permissions = try array("\(path).permissions", v).enumerated()
         .map { try bareEnum("\(path).permissions[\($0.0)]", $0.1, "EmbedPermission") }
     }
-    let aspectRatio =
+    let aspectRatio: ImageAspect =
       try f["aspectRatio"].map { try bareEnum("\(path).aspectRatio", $0, "ImageAspect") }
       ?? .natural
     if src != nil && srcDoc != nil {

@@ -84,7 +84,7 @@ final class ModelTests: XCTestCase {
     guard case .text(let textSpec) = textNode.kind else { return XCTFail("expected .text") }
     XCTAssertEqual(textSpec.text, .literal("Plain body"))
 
-    let sepJson = #"{"id":"sep","kind":{"$type":"Box","role":"Separator","children":[]}}"#
+    let sepJson = #"{"id":"sep","kind":{"$type":"Box","role":"Separator","layout":{"$type":"Auto"},"children":[]}}"#
     let sepNode = try RenderProjection.decodeNode(sepJson)
     guard case .divider = sepNode.kind else { return XCTFail("expected .divider") }
 

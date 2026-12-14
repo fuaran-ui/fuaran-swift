@@ -406,22 +406,24 @@
         return Color.secondary
       }()
       let _ = tones
-      @ViewBuilder func ruleLine() -> some View {
-        if let ruleColor {
-          Rectangle().fill(ruleColor).frame(height: max(borderWidth, 1.0))
-        } else {
-          Divider()
-        }
-      }
       if let label = k.label {
         HStack(spacing: 8) {
-          ruleLine()
+          ruleLine(ruleColor: ruleColor, borderWidth: borderWidth)
           Text(ctx.resolveText(label)).font(.caption).foregroundStyle(labelColor)
-          ruleLine()
+          ruleLine(ruleColor: ruleColor, borderWidth: borderWidth)
         }
         .padding(.vertical, 4)
       } else {
-        ruleLine().padding(.vertical, 4)
+        ruleLine(ruleColor: ruleColor, borderWidth: borderWidth).padding(.vertical, 4)
+      }
+    }
+
+    @ViewBuilder
+    private func ruleLine(ruleColor: Color?, borderWidth: CGFloat) -> some View {
+      if let ruleColor {
+        Rectangle().fill(ruleColor).frame(height: max(borderWidth, 1.0))
+      } else {
+        Divider()
       }
     }
   }
@@ -1694,7 +1696,7 @@
     // Interaction round-trip (Phase 541): dispatch onClick through the live host
     // when one is present; inert (the static-floor behaviour) when the sink is nil.
     @Environment(\.fuaranActionSink) private var sink
-    @FocusState private var isFocused: Bool
+    @SwiftUI.FocusState private var isFocused: Bool
     let k: ButtonSpec
     let style: SemanticStyle
     let ctx: BindingContext

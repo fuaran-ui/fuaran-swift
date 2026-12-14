@@ -489,6 +489,11 @@ public struct ResolvedScaleTokens: Equatable, Sendable {
 public struct BoxSurfaceRule: Equatable, Sendable {
   public let boxRole: BoxRole
   public let surface: ConcreteSurface
+
+  public init(boxRole: BoxRole, surface: ConcreteSurface) {
+    self.boxRole = boxRole
+    self.surface = surface
+  }
 }
 
 public struct AutoAppearanceRule: Equatable, Sendable {
@@ -546,6 +551,24 @@ public struct ResolvedElementStyle: Equatable, Sendable {
   public let ink: Rgba8
   public let border: ResolvedPaint
   public let iconInk: Rgba8
+
+  public init(
+    concreteSurface: ConcreteSurface,
+    concreteAppearance: ConcreteAppearance,
+    polarity: SurfacePolarity,
+    fill: ResolvedPaint,
+    ink: Rgba8,
+    border: ResolvedPaint,
+    iconInk: Rgba8
+  ) {
+    self.concreteSurface = concreteSurface
+    self.concreteAppearance = concreteAppearance
+    self.polarity = polarity
+    self.fill = fill
+    self.ink = ink
+    self.border = border
+    self.iconInk = iconInk
+  }
 }
 
 public struct ResolvedStateStyle: Equatable, Sendable {
@@ -560,6 +583,32 @@ public struct ResolvedStateStyle: Equatable, Sendable {
   public let iconInk: Rgba8
   public let focusRing: Rgba8?
   public let selectionIndicator: Rgba8?
+
+  public init(
+    concreteSurface: ConcreteSurface,
+    concreteAppearance: ConcreteAppearance,
+    polarity: SurfacePolarity,
+    surfaceBg: Rgba8,
+    decorativeRule: Rgba8,
+    fill: ResolvedPaint,
+    ink: Rgba8,
+    border: ResolvedPaint,
+    iconInk: Rgba8,
+    focusRing: Rgba8?,
+    selectionIndicator: Rgba8?
+  ) {
+    self.concreteSurface = concreteSurface
+    self.concreteAppearance = concreteAppearance
+    self.polarity = polarity
+    self.surfaceBg = surfaceBg
+    self.decorativeRule = decorativeRule
+    self.fill = fill
+    self.ink = ink
+    self.border = border
+    self.iconInk = iconInk
+    self.focusRing = focusRing
+    self.selectionIndicator = selectionIndicator
+  }
 }
 
 /// Pre-compiled §21.1 `ResolvedTheme` for deterministic zero-math lookup.

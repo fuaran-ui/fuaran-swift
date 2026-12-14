@@ -131,7 +131,7 @@
     case .skeleton(let k): return AnyView(RenderSkeleton(rows: k.rows))
     case .icon(let k): return AnyView(RenderIcon(k: k, style: node.style, ctx: ctx))
     case .fact(let k): return AnyView(RenderFact(k: k, style: node.style, ctx: ctx))
-    case .labelValueRow(let k): return AnyView(RenderLabelValueRow(k: k, ctx: ctx))
+    case .labelValueRow(let k): return AnyView(RenderLabelValueRow(k: k, style: node.style, ctx: ctx))
     case .link(let k): return AnyView(RenderLink(k: k, ctx: ctx))
     case .image(let k): return AnyView(RenderImage(k: k, ctx: ctx))
     case .media(let k): return AnyView(RenderMedia(k: k, ctx: ctx))
@@ -816,12 +816,13 @@
 
   private struct RenderLabelValueRow: View {
     let k: LabelValueRowSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
       HStack {
         Text(ctx.resolveText(k.label)).foregroundStyle(.secondary)
         Spacer()
-        Text(ctx.resolve(k.value)).font(.system(size: 13, weight: k.emphasis ? .bold : .regular))
+        Text(ctx.resolve(k.value)).font(.system(size: 13, weight: emphasisWeight(style.emphasis)))
       }
     }
   }
@@ -837,7 +838,7 @@
         Text(ctx.resolveText(k.label)).foregroundStyle(.secondary)
         Spacer()
         Text(ctx.resolveText(k.value))
-          .font(.system(size: 13, weight: k.emphasis ? .bold : .regular))
+          .font(.system(size: 13, weight: emphasisWeight(style.emphasis)))
           .foregroundStyle(accent)
       }
     }

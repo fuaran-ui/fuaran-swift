@@ -373,6 +373,12 @@ final class CorpusTests: XCTestCase {
       "text-source":
         "no markup emission and no HTML-parsing text path — text renders as content",
       "extra-attributes": "the ExtraAttributes seam does not exist on a decoded tree here",
+      "theme-css":
+        "no CSS stylesheet or <style> emission — theme tokens map to native palette objects",
+      "css-value":
+        "no CSS declaration emission — layout properties map to typed native modifiers",
+      "paint-value":
+        "no CSS paint-grammar emission — colours resolve into typed native colour values",
     ]
 
     let manifestURL =

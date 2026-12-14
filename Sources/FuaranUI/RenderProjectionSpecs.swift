@@ -1609,9 +1609,19 @@ extension Decode {
     }
   }
 
-  static func boxSpecOrLowered(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> NodeKind {
-    let f = try object(path, j)
+  @inline(never)
+  static func boxSpecOrLowered(_ path: String, _ f: [String: JSON], _ walk: WireWalkState) throws
+    -> NodeKind
+  {
     let rawRole = try optString(path, f, "role")
+    let childrenV = try children(path, f, walk)
+    return try finishBoxOrLowered(path, f, rawRole, childrenV)
+  }
+
+  @inline(never)
+  private static func finishBoxOrLowered(
+    _ path: String, _ f: [String: JSON], _ rawRole: String?, _ childrenV: [Node]
+  ) throws -> NodeKind {
     let role: BoxRole
     if let rawRole {
       if rawRole == "Card" || rawRole == "Dashboard" || rawRole == "Separator" {
@@ -1626,7 +1636,6 @@ extension Decode {
     } else {
       role = .group
     }
-    let childrenV = try children(path, f, walk)
     let headingV = try optTextSourceAliased(path, f, "heading", ["title"])
     let layoutV = try boxLayout("\(path).layout", try req(path, f, "layout"))
     let breakBeforeV = try optBool(path, f, "breakBefore") ?? false
@@ -1951,16 +1960,8 @@ extension Decode {
     // here until its arm is written.
     switch tag {
     // Layout.
-    case .box: return try boxSpecOrLowered(path, j, walk)
-    case .divider:
-      let orient: Orientation
-      if let o = f["orientation"] {
-        orient = try orientation("\(path).orientation", o)
-      } else {
-        orient = .horizontal
-      }
-      return .divider(
-        DividerSpec(label: try optTextSourceAliased(path, f, "label", ["title"]), orientation: orient))
+    case .box: return try boxSpecOrLowered(path, f, walk)
+    case .divider: return .divider(try dividerSpec(path, f))
     case .splitPanel: return .splitPanel(try splitPanelSpec(path, j, walk))
     case .tabs: return .tabs(try tabsSpec(path, j, walk))
     case .stepper: return .stepper(try stepperSpec(path, j, walk))
@@ -1993,10 +1994,7 @@ extension Decode {
     case .drawing: return .drawing(try drawingSpec(path, j))
     // Input.
     case .form: return .form(try formSpec(path, j))
-    case .filters:
-      let specs = try array("\(path).items", try req(path, f, "items")).enumerated()
-        .map { try filterSpec("\(path).items[\($0.0)]", $0.1) }
-      return .filters(specs)
+    case .filters: return .filters(try filtersSpec(path, f))
     case .button: return .button(try buttonSpec(path, j))
     case .fileUpload: return .fileUpload(try fileUploadSpec(path, j))
     case .select: return .select(try selectSpec(path, j))
@@ -2005,129 +2003,144 @@ extension Decode {
     case .chart: return .chart(try chartSpec(path, j))
     case .map: return .map(try mapSpec(path, j))
     // Structural.
-    case .custom:
-      var contentHashV: ContentHash? = nil
-      if let v = f["contentHash"] { contentHashV = try contentHash("\(path).contentHash", v) }
-      var exposed: [String] = []
-      if let v = f["exposedNodeIds"] {
-        exposed = try array("\(path).exposedNodeIds", v).enumerated()
-          .map { try string("\(path).exposedNodeIds[\($0.0)]", $0.1) }
-      }
-      return .custom(
-        CustomSpec(
-          moduleId: try reqString(path, f, "moduleId"),
-          componentId: try reqString(path, f, "componentId"),
-          props: try jvalMap("\(path).props", try req(path, f, "props")),
-          contentHash: contentHashV,
-          exposedNodeIds: exposed))
-    case .errorBoundary:
-      return .errorBoundary(
-        ErrorBoundarySpec(
-          child: try node("\(path).child", try req(path, f, "child"), walk),
-          fallback: try node("\(path).fallback", try req(path, f, "fallback"), walk)))
-    case .switchKind:
-      let cases = try array("\(path).cases", try req(path, f, "cases")).enumerated()
-        .map { (i, item) -> SwitchCase in
-          let cp = "\(path).cases[\(i)]"
-          let cf = try object(cp, item)
-          // Phase 1535 — EXACTLY ONE of `match` and `when`. "Both" is refused
-          // rather than resolved by precedence (a precedence rule would have to
-          // be specified, agreed on every host and remembered by every author,
-          // for a document nobody meant to write); "neither" keeps the pre-1535
-          // MISSING_FIELD at `.match`, which is what the corpus pins — a case
-          // naming no condition is not one that never matches, and skipping it
-          // silently is the class of silence the predicate form was added to
-          // remove.
-          let condition: SwitchCondition
-          if cf["match"] != nil && cf["when"] != nil {
-            throw wrongType(
-              "\(cp).when",
-              "exactly one of 'match' and 'when' — a precedence rule between them would have to "
-                + "be agreed on every host for a document nobody meant to write")
-          } else if let w = cf["when"] {
-            condition = .when(try bindingSlot("\(cp).when", w, .bool))
-          } else {
-            condition = .match(try reqString(cp, cf, "match"))
-          }
-          return SwitchCase(
-            condition: condition,
-            child: try node("\(cp).child", try req(cp, cf, "child"), walk))
-        }
-      // The selector widened: `on` takes any Binding (a `Selection` makes the branch
-      // follow the clicked row), so `stateKey` is no longer required on its own. The
-      // schema states it as `anyOf: [required stateKey, required on]` - at least one, and
-      // the refusal below is what makes a Switch carrying NEITHER a decode error rather
-      // than a node that silently always renders its default.
-      let switchKey = try optString(path, f, "stateKey")
-      var switchOn: Binding? = nil
-      if let v = f["on"] { switchOn = try binding("\(path).on", v) }
-      if switchKey == nil && switchOn == nil { throw missing(path, "stateKey") }
-      // Phase 1122 — a POSITIVE INTEGER count of milliseconds. Non-positive is
-      // refused rather than canonicalised: `0` is what an emitter reaches for
-      // to mean "off" and absence is already that spelling, so rewriting it
-      // would make two document shapes mean one thing and tell the emitter
-      // nothing about its misreading. Fractional is refused separately — the
-      // slot is an integer count, and a decoder truncating where another
-      // rounded would leave two hosts disagreeing about a document neither
-      // refused. Both fall out of the strict integer reader plus the bound.
-      var advanceV: Int? = nil
-      if let v = f["autoAdvanceMs"] {
-        let ms = try int("\(path).autoAdvanceMs", v)
-        if ms < 1 {
-          throw wrongType(
-            "\(path).autoAdvanceMs",
-            "a positive millisecond interval — an absent key is already the spelling for off")
-        }
-        advanceV = ms
-      }
-      return .switchKind(
-        SwitchSpec(
-          autoAdvanceMs: advanceV,
-          cases: cases,
-          defaultChild: try node("\(path).default", try req(path, f, "default"), walk),
-          on: switchOn,
-          stateKey: switchKey))
-    case .fragmentDecl:
-      var holes: [HoleDecl] = []
-      if let v = f["holes"] {
-        holes = try array("\(path).holes", v).enumerated()
-          .map { try holeDecl("\(path).holes[\($0.0)]", $0.1) }
-      }
-      let effect: EffectClass =
-        try f["effect"].map { try effectClass("\(path).effect", $0) } ?? .pureDeterministic
-      let nameV = try reqString(path, f, "name")
-      let bodyV = try node("\(path).body", try req(path, f, "body"), walk)
-      return .fragmentDecl(
-        FragmentDeclSpec(
-          body: bodyV,
-          name: nameV,
-          holes: holes, effect: effect))
-    case .fragmentRef:
-      let args: [FragmentArgEntry] =
-        try f["args"].map { try fragmentArgs("\(path).args", $0, walk) } ?? []
-      return .fragmentRef(FragmentRefSpec(name: try reqString(path, f, "name"), args: args))
-    case .mount:
-      let channelObj = try object("\(path).channel", try req(path, f, "channel"))
-      let dirStr = try reqString("\(path).channel", channelObj, "direction")
-      guard let direction = ChannelDirection(rawValue: dirStr) else {
-        throw unknownEnumCase("\(path).channel.direction", dirStr, "OutOnly | TwoWay")
-      }
-      let caps = try array("\(path).capabilities", try req(path, f, "capabilities")).enumerated()
-        .map { try string("\(path).capabilities[\($0.0)]", $0.1) }
-      let inputs: [FragmentArgEntry] =
-        try f["inputs"].map { try fragmentArgs("\(path).inputs", $0, walk) } ?? []
-      let scopeIdV = try reqString(path, f, "scopeId")
-      let channelV = MountChannel(
-        direction: direction,
-        messageShape: try optString("\(path).channel", channelObj, "messageShape"))
-      return .mount(
-        MountSpec(
-          capabilities: caps,
-          channel: channelV,
-          inputs: inputs,
-          onBubble: optClosure(f, "onBubble"),
-          scopeId: scopeIdV))
+    case .custom: return .custom(try customSpec(path, f))
+    case .errorBoundary: return .errorBoundary(try errorBoundarySpec(path, f, walk))
+    case .switchKind: return .switchKind(try switchSpec(path, f, walk))
+    case .fragmentDecl: return .fragmentDecl(try fragmentDeclSpec(path, f, walk))
+    case .fragmentRef: return .fragmentRef(try fragmentRefSpec(path, f, walk))
+    case .mount: return .mount(try mountSpec(path, f, walk))
     }
+  }
+
+  private static func dividerSpec(_ path: String, _ f: [String: JSON]) throws -> DividerSpec {
+    let orient: Orientation
+    if let o = f["orientation"] {
+      orient = try orientation("\(path).orientation", o)
+    } else {
+      orient = .horizontal
+    }
+    return DividerSpec(
+      label: try optTextSourceAliased(path, f, "label", ["title"]), orientation: orient)
+  }
+
+  private static func filtersSpec(_ path: String, _ f: [String: JSON]) throws -> [FilterSpec] {
+    try array("\(path).items", try req(path, f, "items")).enumerated()
+      .map { try filterSpec("\(path).items[\($0.0)]", $0.1) }
+  }
+
+  private static func customSpec(_ path: String, _ f: [String: JSON]) throws -> CustomSpec {
+    var contentHashV: ContentHash? = nil
+    if let v = f["contentHash"] { contentHashV = try contentHash("\(path).contentHash", v) }
+    var exposed: [String] = []
+    if let v = f["exposedNodeIds"] {
+      exposed = try array("\(path).exposedNodeIds", v).enumerated()
+        .map { try string("\(path).exposedNodeIds[\($0.0)]", $0.1) }
+    }
+    return CustomSpec(
+      moduleId: try reqString(path, f, "moduleId"),
+      componentId: try reqString(path, f, "componentId"),
+      props: try jvalMap("\(path).props", try req(path, f, "props")),
+      contentHash: contentHashV,
+      exposedNodeIds: exposed)
+  }
+
+  private static func errorBoundarySpec(
+    _ path: String, _ f: [String: JSON], _ walk: WireWalkState
+  ) throws -> ErrorBoundarySpec {
+    ErrorBoundarySpec(
+      child: try node("\(path).child", try req(path, f, "child"), walk),
+      fallback: try node("\(path).fallback", try req(path, f, "fallback"), walk))
+  }
+
+  private static func switchSpec(
+    _ path: String, _ f: [String: JSON], _ walk: WireWalkState
+  ) throws -> SwitchSpec {
+    let cases = try array("\(path).cases", try req(path, f, "cases")).enumerated()
+      .map { (i, item) -> SwitchCase in
+        let cp = "\(path).cases[\(i)]"
+        let cf = try object(cp, item)
+        let condition: SwitchCondition
+        if cf["match"] != nil && cf["when"] != nil {
+          throw wrongType(
+            "\(cp).when",
+            "exactly one of 'match' and 'when' — a precedence rule between them would have to "
+              + "be agreed on every host for a document nobody meant to write")
+        } else if let w = cf["when"] {
+          condition = .when(try bindingSlot("\(cp).when", w, .bool))
+        } else {
+          condition = .match(try reqString(cp, cf, "match"))
+        }
+        return SwitchCase(
+          condition: condition,
+          child: try node("\(cp).child", try req(cp, cf, "child"), walk))
+      }
+    let switchKey = try optString(path, f, "stateKey")
+    var switchOn: Binding? = nil
+    if let v = f["on"] { switchOn = try bindingSlot("\(path).on", v, .str) }
+    if switchKey == nil && switchOn == nil { throw missing(path, "stateKey") }
+    var advanceV: Int? = nil
+    if let v = f["autoAdvanceMs"] {
+      let ms = try int("\(path).autoAdvanceMs", v)
+      if ms < 1 {
+        throw wrongType(
+          "\(path).autoAdvanceMs",
+          "a positive millisecond interval — an absent key is already the spelling for off")
+      }
+      advanceV = ms
+    }
+    return SwitchSpec(
+      autoAdvanceMs: advanceV,
+      cases: cases,
+      defaultChild: try node("\(path).default", try req(path, f, "default"), walk),
+      on: switchOn,
+      stateKey: switchKey)
+  }
+
+  private static func fragmentDeclSpec(
+    _ path: String, _ f: [String: JSON], _ walk: WireWalkState
+  ) throws -> FragmentDeclSpec {
+    var holes: [HoleDecl] = []
+    if let v = f["holes"] {
+      holes = try array("\(path).holes", v).enumerated()
+        .map { try holeDecl("\(path).holes[\($0.0)]", $0.1) }
+    }
+    let effect: EffectClass =
+      try f["effect"].map { try effectClass("\(path).effect", $0) } ?? .pureDeterministic
+    let nameV = try reqString(path, f, "name")
+    let bodyV = try node("\(path).body", try req(path, f, "body"), walk)
+    return FragmentDeclSpec(body: bodyV, name: nameV, holes: holes, effect: effect)
+  }
+
+  private static func fragmentRefSpec(
+    _ path: String, _ f: [String: JSON], _ walk: WireWalkState
+  ) throws -> FragmentRefSpec {
+    let args: [FragmentArgEntry] =
+      try f["args"].map { try fragmentArgs("\(path).args", $0, walk) } ?? []
+    return FragmentRefSpec(name: try reqString(path, f, "name"), args: args)
+  }
+
+  private static func mountSpec(
+    _ path: String, _ f: [String: JSON], _ walk: WireWalkState
+  ) throws -> MountSpec {
+    let channelObj = try object("\(path).channel", try req(path, f, "channel"))
+    let dirStr = try reqString("\(path).channel", channelObj, "direction")
+    guard let direction = ChannelDirection(rawValue: dirStr) else {
+      throw unknownEnumCase("\(path).channel.direction", dirStr, "OutOnly | TwoWay")
+    }
+    let caps = try array("\(path).capabilities", try req(path, f, "capabilities")).enumerated()
+      .map { try string("\(path).capabilities[\($0.0)]", $0.1) }
+    let inputs: [FragmentArgEntry] =
+      try f["inputs"].map { try fragmentArgs("\(path).inputs", $0, walk) } ?? []
+    let scopeIdV = try reqString(path, f, "scopeId")
+    let channelV = MountChannel(
+      direction: direction,
+      messageShape: try optString("\(path).channel", channelObj, "messageShape"))
+    return MountSpec(
+      capabilities: caps,
+      channel: channelV,
+      inputs: inputs,
+      onBubble: optClosure(f, "onBubble"),
+      scopeId: scopeIdV)
   }
 
   // ── Node envelope ──────────────────────────────────────────────────────────
@@ -2226,6 +2239,7 @@ extension Decode {
   /// The counter is entered BEFORE the shape check below, so a document past the limit is
   /// refused for being too deep rather than for whatever the over-deep value happens to
   /// look like.
+  @inline(never)
   static func node(_ path: String, _ j: JSON, _ walk: WireWalkState) throws -> Node {
     try walk.enterNode(path)
     defer { walk.exitNode() }
@@ -2236,6 +2250,14 @@ extension Decode {
     }
     let kindValue = try req(path, f, "kind")
     let kind = try nodeKind("\(path).kind", kindValue, walk)
+    return try finishNodeEnvelope(path, f, id, kindValue, kind, walk)
+  }
+
+  @inline(never)
+  private static func finishNodeEnvelope(
+    _ path: String, _ f: [String: JSON], _ id: String, _ kindValue: JSON, _ kind: NodeKind,
+    _ walk: WireWalkState
+  ) throws -> Node {
     let state: StateBehaviour =
       try f["state"].map { try stateBehaviour("\(path).state", $0, walk) } ?? .empty
     var style: SemanticStyle =
@@ -2243,17 +2265,7 @@ extension Decode {
     liftLegacyKindStyle(kindValue, into: &style)
     let accessibilityV: Accessibility? =
       try f["accessibility"].map { try accessibility("\(path).accessibility", $0) }
-    // §3.1 (Phase 1112) — the tooltip trait, on the ENVELOPE beside
-    // `accessibility` rather than inside any `kind`. A `TextSource`, so the
-    // bare-string shorthand and the `I18n` form both land, and a non-text value
-    // is `WRONG_TYPE` at `$.tooltip` (`reject-tooltip-nonstring`). Until this
-    // change the slot was an unknown key: rule 2 tolerated it, three node
-    // fixtures round-tripped with the hint silently on the floor, and the reject
-    // vector decoded — the quiet half of the same defect.
     let tooltipV: TextSource? = try optTextSource(path, f, "tooltip")
-    // Phase 1812 — the author-declared fallback: a full node, walked by the same
-    // decoder as any nested node, preserved and never rendered by a reader that
-    // decodes the kind.
     let fallbackV: NodeRef? =
       try f["fallback"].map { NodeRef(try node("\(path).fallback", $0, walk)) }
     return Node(

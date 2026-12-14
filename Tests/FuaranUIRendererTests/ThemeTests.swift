@@ -53,25 +53,26 @@ import XCTest
       XCTAssertGreaterThan(headingSize(.lede, 2), headingSize(.none, 2))
     }
 
+    @MainActor
     func testFuaranStyleResolverHonoursInvertedChromeAndFiveStateLayers() throws {
       func buildThemeJSON() -> String {
         func idle(_ bg: String, _ sb: String, _ fg: String, _ ob: String, _ sol: String, _ onSol: String) -> String {
-          #"{"subtleBg":"\#(bg)","subtleBorder":"\#(sb)","fg":"\#(fg)","outlineBorder":"\#(ob)","solidBg":"\#(sol)","onSolid":"\#(onSol)"}"#
+          ##"{"subtleBg":"\##(bg)","subtleBorder":"\##(sb)","fg":"\##(fg)","outlineBorder":"\##(ob)","solidBg":"\##(sol)","onSolid":"\##(onSol)"}"##
         }
         func states(_ disFg: String, _ disBg: String, _ disBd: String, _ hovFg: String, _ hovBg: String, _ hovSol: String) -> String {
-          #"{"hoverSubtleBg":"\#(hovBg)","activeSubtleBg":"#d1d9ea","hoverFg":"\#(hovFg)","activeFg":"#062fc9","focusBorder":"#3b6bdf","hoverSolidBg":"\#(hovSol)","activeSolidBg":"#0731c7","disabledBg":"\#(disBg)","disabledFg":"\#(disFg)","disabledBorder":"\#(disBd)"}"#
+          ##"{"hoverSubtleBg":"\##(hovBg)","activeSubtleBg":"#d1d9ea","hoverFg":"\##(hovFg)","activeFg":"#062fc9","focusBorder":"#3b6bdf","hoverSolidBg":"\##(hovSol)","activeSolidBg":"#0731c7","disabledBg":"\##(disBg)","disabledFg":"\##(disFg)","disabledBorder":"\##(disBd)"}"##
         }
         func palette(_ pol: String, _ bg: String, _ ink: String, _ brandSol: String, _ rule: String) -> String {
           let i = idle("#e9f0ff", "#a9c5ff", ink, "#628ae3", brandSol, "#ffffff")
           let b = idle("#e9f0ff", "#a9c5ff", "#1d4ed8", "#628ae3", brandSol, "#ffffff")
           let c = idle("#fee2e2", "#fca5a5", "#b91c1c", "#dc2626", "#b91c1c", "#ffffff")
           let s = states("#646a70", "#edeeef", "#dde0e3", "#103fd2", "#dde4f4", "#1140d0")
-          return #"{"polarity":"\#(pol)","baselines":{"surfaceBg":"\#(bg)","primaryInk":"\#(ink)","secondaryInk":"#474e55","mutedInk":"#646a70","decorativeRule":"\#(rule)","controlBorder":"#83888d","focusRingColor":"#3b6bdf","selectionBg":"#e9f0ff","selectionInk":"#1d4ed8","selectionIndicator":"#1d4ed8"},"tones":{"default":\#(i),"subdued":\#(i),"brand":\#(b),"success":\#(i),"warning":\#(i),"critical":\#(c),"info":\#(i)},"states":{"default":\#(s),"subdued":\#(s),"brand":\#(s),"success":\#(s),"warning":\#(s),"critical":\#(s),"info":\#(s)}}"#
+          return ##"{"polarity":"\##(pol)","baselines":{"surfaceBg":"\##(bg)","primaryInk":"\##(ink)","secondaryInk":"#474e55","mutedInk":"#646a70","decorativeRule":"\##(rule)","controlBorder":"#83888d","focusRingColor":"#3b6bdf","selectionBg":"#e9f0ff","selectionInk":"#1d4ed8","selectionIndicator":"#1d4ed8"},"tones":{"default":\##(i),"subdued":\##(i),"brand":\##(b),"success":\##(i),"warning":\##(i),"critical":\##(c),"info":\##(i)},"states":{"default":\##(s),"subdued":\##(s),"brand":\##(s),"success":\##(s),"warning":\##(s),"critical":\##(s),"info":\##(s)}}"##
         }
         let lc = palette("LightSurface", "#ffffff", "#13161c", "#1d4ed8", "#dde0e3")
         let ch = palette("DarkSurface", "#161a23", "#eaeff7", "#366cf8", "#2d3544")
         let dk = palette("DarkSurface", "#0f1218", "#eaeff7", "#366cf8", "#2d3544")
-        let th = #"{"default":"#83888d","subdued":"#83888d","brand":"#628ae3","success":"#628ae3","warning":"#628ae3","critical":"#dc2626","info":"#628ae3"}"#
+        let th = ##"{"default":"#83888d","subdued":"#83888d","brand":"#628ae3","success":"#628ae3","warning":"#628ae3","critical":"#dc2626","info":"#628ae3"}"##
         return ##"""
           {"$type":"ResolvedTheme","designLanguageId":"renderer-test","light":{"canvas":\##(lc),"region":\##(lc),"sunken":\##(lc),"chrome":\##(ch),"overlay":\##(lc)},"dark":{"canvas":\##(dk),"region":\##(dk),"sunken":\##(dk),"chrome":\##(ch),"overlay":\##(dk)},"scale":{"spacing":{"xs":"4px","lg":"16px"},"radius":{"sm":"4px","md":"6px"},"fontScale":{"base":"14px"},"fontWeight":{"regular":400},"lineHeight":{"normal":1.5},"borderWidth":"1px","focusRingWidth":"2px","focusRingOffset":"2px","buttonPadX":"12px","buttonPadY":"8px","fontSans":"sans","fontMono":"mono","fontDisplay":"display","chartSeriesHex":["#1a86ac"],"chartPositiveHex":"#21a766","chartNegativeHex":"#d3241b","chartNeutralHex":"#999999"},"legacyHoverBorders":\##(th),"legacyActiveBorders":\##(th),"sequentialRampHex":["#e9f0ff","#1d4ed8"],"divergingRampHex":["#b91c1c","#1d4ed8"],"rampLabelHex":"#13161c","boxSurfaceRules":[{"boxRole":"Navigation","surface":"Chrome"},{"boxRole":"Section","surface":"Region"}],"appearanceRules":[{"appearance":"Solid","nodeKind":"button","tone":"Brand"},{"appearance":"Outline","nodeKind":"button"},{"appearance":"Outline","boxRole":"Section","nodeKind":"box"}],"defaultAppearance":"Plain"}
           """##

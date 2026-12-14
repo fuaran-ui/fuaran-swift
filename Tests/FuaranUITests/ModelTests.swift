@@ -93,7 +93,7 @@ final class ModelTests: XCTestCase {
     XCTAssertEqual(badgeNode.style.tone, .warning)
 
     let btnJson = #"""
-      {"id":"btn","kind":{"$type":"Button","label":"Save","variant":"Primary","onClick":{"$type":"Action.Print"}}}
+      {"id":"btn","kind":{"$type":"Button","label":"Save","variant":"Primary","onClick":{"$type":"Print"}}}
       """#
     let btnNode = try RenderProjection.decodeNode(btnJson)
     XCTAssertEqual(btnNode.style.tone, .brand)

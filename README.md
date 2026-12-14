@@ -149,8 +149,11 @@ the build is portable to a correctly-configured Swift-on-Windows toolchain.
   staticlib; session tests drive seed → apply-op → re-project end-to-end when the core is linked.
 
 - **SwiftUI renderer floor + interaction round-trip + server-driven driver** — the exhaustive
-  `FuaranNode` dispatch spine, the tone bridge, the `FuaranHost` interaction loop, and the
-  transport-agnostic driver (SwiftUI legs compile on Apple platforms; the pure layers build
+  `FuaranNode` dispatch spine, the tone bridge, native §21.1 `ResolvedTheme` lookup
+  (`ResolvedTheme` + `FuaranThemeSession` C-ABI binding) with top-down `ConcreteSurface` propagation,
+  `Appearance` / `SurfaceRole` / landmark `BoxRole` lowering, and 5-layer runtime state cascade
+  (`Selection < Validation < Pointer < Focus < Availability`), the `FuaranHost` interaction loop, and
+  the transport-agnostic driver (SwiftUI legs compile on Apple platforms; the pure layers build
   everywhere).
 
 ## Consuming a live session

@@ -5,6 +5,16 @@ entry says whether it is additive, a behaviour change, or a break.
 
 ## Unreleased
 
+### Added (Phase 3163: native §21.1 `ResolvedTheme` lookup & SwiftUI consumption)
+
+- **Additive:** Bounded §21.1 `ResolvedTheme` decoder and zero-math O(1) lookup table in `FuaranUI`
+  (`ResolvedTheme.swift`), 1-byte `ConcreteSurface` / `ConcreteAppearance` / `SurfacePolarity` /
+  `ThemeMode` enums, `FuaranThemeSession` C-ABI wrapper (`fuaran_theme_new`, `fuaran_theme_free`,
+  `fuaran_theme_resolve_style` declared in `Sources/FuaranCore/include/fuaran.h`),
+  `FuaranStyleResolver`, `FuaranSurfaceButtonStyle`, top-down `EnvironmentValues.fuaranSurface`
+  propagation across `Box` / landmark `BoxRole`s / `Modal` / `Tabs` / `Divider`, and 5-layer runtime
+  state styling (`Selection < Validation < Pointer < Focus < Availability`) in `FuaranUIRenderer`.
+
 ### Changed (Phase 2574: the corpus pin moves to `464683c`, past six vocabulary phases)
 
 - **Break (source):** retired per-kind visual variants and box roles are lifted onto `Node.style`

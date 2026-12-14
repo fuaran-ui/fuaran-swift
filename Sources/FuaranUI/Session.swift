@@ -411,7 +411,7 @@
 
     /// Copy a Rust-owned output buffer into a Swift `String` (honouring `len`,
     /// no trailing NUL) then free it with `fuaran_dealloc`, exactly once.
-    private static func consume(_ buf: FuaranBuf) -> String {
+    fileprivate static func consume(_ buf: FuaranBuf) -> String {
       guard let ptr = buf.ptr else { return "" }
       defer { fuaran_dealloc(ptr, buf.len) }
       if buf.len == 0 { return "" }
@@ -425,7 +425,7 @@
     }
 
     /// Throw when a `{"ok":true}` / error-envelope response carried an error.
-    private static func throwIfError(_ response: String) throws {
+    fileprivate static func throwIfError(_ response: String) throws {
       if let e = parseErrorEnvelope(response) { throw e }
     }
 
@@ -448,7 +448,7 @@
 
     /// Parse a `{"error":{…}}` envelope into a `FuaranError`, or nil for a
     /// success / empty / non-error response.
-    private static func parseErrorEnvelope(_ json: String) -> FuaranError? {
+    fileprivate static func parseErrorEnvelope(_ json: String) -> FuaranError? {
       guard !json.isEmpty, let value = try? JSON.parse(json),
         case .object(let root) = value, case .object(let e)? = root["error"]
       else { return nil }
@@ -475,5 +475,124 @@
   /// `setState` / `setFilter` / `setQuery`) satisfy the `async` requirements by
   /// construction — a cross-actor call to a synchronous actor method suspends.
   extension FuaranSession: FuaranTreeSession {}
+
+  /// Native C-ABI `ResolvedTheme` session backed by `fuaran_theme_new` /
+  /// `fuaran_theme_resolve_style` / `fuaran_theme_free`. Single-owner actor
+  /// confinement mirrors `FuaranSession`.
+  public actor FuaranThemeSession {
+    private let handleBits: UInt
+    private var handle: OpaquePointer { OpaquePointer(bitPattern: handleBits)! }
+
+    /// Decode a §21.1 `ResolvedTheme` JSON document through the Rust core under
+    /// `WIRE_FORMAT.md` §21.1 bounds.
+    public init(resolvedThemeJSON: String) throws {
+      let created: OpaquePointer? = Array(resolvedThemeJSON.utf8).withUnsafeBufferPointer { bp in
+        fuaran_theme_new(bp.baseAddress, bp.count)
+      }
+      guard let created else {
+        let envelope = FuaranSession.consume(fuaran_last_error())
+        if let e = FuaranSession.parseErrorEnvelope(envelope) { throw e }
+        throw FuaranError(code: "DECODE", message: "theme decode failed (no error envelope)")
+      }
+      self.handleBits = UInt(bitPattern: UnsafeRawPointer(created))
+    }
+
+    deinit {
+      if let h = OpaquePointer(bitPattern: handleBits) {
+        fuaran_theme_free(h)
+      }
+    }
+
+    /// Resolve a semantic node's surface, appearance, polarity, and 5-layer
+    /// runtime state colours via the Rust C-ABI entry point.
+    public func resolveStyle(
+      mode: ThemeMode = .light,
+      parentSurface: ConcreteSurface = .canvas,
+      nodeKind: String,
+      boxRole: BoxRole? = nil,
+      tone: ToneVariant = .default,
+      appearance: Appearance = .auto,
+      surface: SurfaceRole = .auto,
+      runtime: RuntimeState = .idle
+    ) throws -> ResolvedStateStyle {
+      var parts: [String] = [
+        "\"mode\":\(FuaranSession.quote(mode.wireName))",
+        "\"parentSurface\":\(FuaranSession.quote(parentSurface.wireName))",
+        "\"nodeKind\":\(FuaranSession.quote(nodeKind))",
+        "\"tone\":\(FuaranSession.quote(tone.rawValue))",
+        "\"appearance\":\(FuaranSession.quote(appearance.rawValue))",
+        "\"surface\":\(FuaranSession.quote(surface.rawValue))",
+        "\"selection\":\(FuaranSession.quote(runtime.selection.wireName))",
+        "\"validation\":\(FuaranSession.quote(runtime.validation.wireName))",
+        "\"pointer\":\(FuaranSession.quote(runtime.pointer.wireName))",
+        "\"focus\":\(FuaranSession.quote(runtime.focus.wireName))",
+        "\"availability\":\(FuaranSession.quote(runtime.availability.wireName))",
+      ]
+      if let boxRole {
+        parts.append("\"boxRole\":\(FuaranSession.quote(boxRole.rawValue))")
+      }
+      let req = "{" + parts.joined(separator: ",") + "}"
+      let response = Array(req.utf8).withUnsafeBufferPointer { bp in
+        FuaranSession.consume(fuaran_theme_resolve_style(handle, bp.baseAddress, bp.count))
+      }
+      try FuaranSession.throwIfError(response)
+      return try FuaranThemeSession.parseResolvedStateStyle(response)
+    }
+
+    private static func parseResolvedStateStyle(_ json: String) throws -> ResolvedStateStyle {
+      guard !json.isEmpty,
+        let parsed = try? JSON.parse(json),
+        case .object(let obj) = parsed
+      else {
+        throw FuaranError(code: "INVALID_RESPONSE", message: "malformed style lookup response")
+      }
+      func str(_ k: String) throws -> String {
+        guard case .string(let s)? = obj[k] else {
+          throw FuaranError(code: "INVALID_RESPONSE", message: "missing string '\(k)'")
+        }
+        return s
+      }
+      func hex(_ k: String) throws -> Rgba8 {
+        let raw = try str(k)
+        guard let c = Rgba8.parseHex(raw) else {
+          throw FuaranError(code: "INVALID_RESPONSE", message: "invalid hex '\(raw)' at '\(k)'")
+        }
+        return c
+      }
+      func paint(_ k: String) throws -> ResolvedPaint {
+        let raw = try str(k)
+        if raw == "transparent" { return .transparent }
+        guard let c = Rgba8.parseHex(raw) else {
+          throw FuaranError(code: "INVALID_RESPONSE", message: "invalid paint '\(raw)' at '\(k)'")
+        }
+        return .solid(c)
+      }
+      func optHex(_ k: String) throws -> Rgba8? {
+        guard let val = obj[k], val != .null else { return nil }
+        guard case .string(let raw) = val, let c = Rgba8.parseHex(raw) else {
+          throw FuaranError(code: "INVALID_RESPONSE", message: "invalid optional hex at '\(k)'")
+        }
+        return c
+      }
+      guard let concreteSurface = ConcreteSurface.tryParse(try str("concreteSurface")),
+        let concreteAppearance = ConcreteAppearance.tryParse(try str("concreteAppearance")),
+        let polarity = SurfacePolarity.tryParse(try str("polarity"))
+      else {
+        throw FuaranError(code: "INVALID_RESPONSE", message: "unknown enum token in style response")
+      }
+      return ResolvedStateStyle(
+        concreteSurface: concreteSurface,
+        concreteAppearance: concreteAppearance,
+        polarity: polarity,
+        surfaceBg: try hex("surfaceBg"),
+        decorativeRule: try hex("decorativeRule"),
+        fill: try paint("fill"),
+        ink: try hex("ink"),
+        border: try paint("border"),
+        iconInk: try hex("iconInk"),
+        focusRing: try optHex("focusRing"),
+        selectionIndicator: try optHex("selectionIndicator"))
+    }
+  }
 
 #endif

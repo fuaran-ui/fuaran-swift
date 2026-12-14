@@ -89,8 +89,33 @@
 
   // ── The ambient palette + theme wrapper ─────────────────────────────────────
 
+  extension Color {
+    /// Convert a decoded 8-bit sRGBA token from `ResolvedTheme` directly into SwiftUI sRGB `Color`
+    /// without intermediate CSS or runtime OKLCH conversion.
+    public static func fuaran(_ c: Rgba8) -> Color {
+      Color(
+        .sRGB,
+        red: Double(c.r) / 255.0,
+        green: Double(c.g) / 255.0,
+        blue: Double(c.b) / 255.0,
+        opacity: Double(c.a) / 255.0)
+    }
+  }
+
   private struct FuaranTonesKey: EnvironmentKey {
     static let defaultValue: FuaranTonePalette = LightTones
+  }
+
+  private struct FuaranResolvedThemeKey: EnvironmentKey {
+    static let defaultValue: ResolvedTheme? = nil
+  }
+
+  private struct FuaranThemeModeKey: EnvironmentKey {
+    static let defaultValue: ThemeMode = .light
+  }
+
+  private struct FuaranSurfaceKey: EnvironmentKey {
+    static let defaultValue: ConcreteSurface = .canvas
   }
 
   extension EnvironmentValues {
@@ -100,24 +125,316 @@
       get { self[FuaranTonesKey.self] }
       set { self[FuaranTonesKey.self] = newValue }
     }
+
+    /// Optional compiled §21.1 `ResolvedTheme` driving zero-math O(1) surface and state lookups.
+    public var fuaranResolvedTheme: ResolvedTheme? {
+      get { self[FuaranResolvedThemeKey.self] }
+      set { self[FuaranResolvedThemeKey.self] = newValue }
+    }
+
+    /// Active `ThemeMode` (light vs dark) installed by `FuaranTheme`.
+    public var fuaranThemeMode: ThemeMode {
+      get { self[FuaranThemeModeKey.self] }
+      set { self[FuaranThemeModeKey.self] = newValue }
+    }
+
+    /// 1-byte `ConcreteSurface` propagated top-down by enclosing structural containers.
+    public var fuaranSurface: ConcreteSurface {
+      get { self[FuaranSurfaceKey.self] }
+      set { self[FuaranSurfaceKey.self] = newValue }
+    }
   }
 
-  /// Install the Fuaran tone theme: provide the scheme-matched
-  /// `FuaranTonePalette`. Follows the platform light/dark preference by default;
-  /// pass `dark` to force a scheme (the render tests drive both explicitly).
+  /// Pure cross-surface style resolver bridging `ResolvedTheme` and legacy `FuaranTonePalette`.
+  public enum FuaranStyleResolver {
+    private static let defaultFallbackBoxRules: [BoxSurfaceRule] = [
+      BoxSurfaceRule(boxRole: .main, surface: .canvas),
+      BoxSurfaceRule(boxRole: .section, surface: .region),
+      BoxSurfaceRule(boxRole: .navigation, surface: .region),
+      BoxSurfaceRule(boxRole: .header, surface: .region),
+    ]
+
+    public static func resolve(
+      theme: ResolvedTheme?,
+      mode: ThemeMode,
+      parentSurface: ConcreteSurface,
+      nodeKind: String,
+      boxRole: BoxRole? = nil,
+      tone: ToneVariant = .default,
+      appearance: Appearance = .auto,
+      surface: SurfaceRole = .auto,
+      tones: FuaranTonePalette = LightTones,
+      runtime: RuntimeState = .idle
+    ) -> ResolvedStateStyle {
+      if let theme {
+        return theme.resolveStateStyle(
+          mode: mode,
+          parentSurface: parentSurface,
+          nodeKind: nodeKind,
+          boxRole: boxRole,
+          tone: tone,
+          requestedAppearance: appearance,
+          requestedSurface: surface,
+          runtime: runtime)
+      }
+      return resolveFallback(
+        mode: mode,
+        parentSurface: parentSurface,
+        nodeKind: nodeKind,
+        boxRole: boxRole,
+        tone: tone,
+        appearance: appearance,
+        surface: surface,
+        runtime: runtime)
+    }
+
+    private static func resolveFallback(
+      mode: ThemeMode,
+      parentSurface: ConcreteSurface,
+      nodeKind: String,
+      boxRole: BoxRole?,
+      tone: ToneVariant,
+      appearance: Appearance,
+      surface: SurfaceRole,
+      runtime: RuntimeState
+    ) -> ResolvedStateStyle {
+      let concreteSurface: ConcreteSurface = {
+        if let explicit = ConcreteSurface.fromWire(surface) { return explicit }
+        let kindNorm = nodeKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if kindNorm == "modal" { return .overlay }
+        if kindNorm == "box", let boxRole {
+          for rule in defaultFallbackBoxRules where rule.boxRole == boxRole {
+            return rule.surface
+          }
+        }
+        return parentSurface
+      }()
+      let concreteAppearance: ConcreteAppearance = {
+        if let explicit = ConcreteAppearance.fromWire(appearance) { return explicit }
+        let kindNorm = nodeKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if kindNorm == "button" {
+          return (tone == .brand || tone == .critical) ? .solid : .outline
+        }
+        if kindNorm == "badge" || kindNorm == "callout" || kindNorm == "toast" {
+          return .subtle
+        }
+        if kindNorm == "box", boxRole == .section {
+          return .outline
+        }
+        return .plain
+      }()
+
+      let isDark = mode == .dark
+      let polarity: SurfacePolarity = isDark ? .darkSurface : .lightSurface
+      let surfaceBg = isDark ? Rgba8(r: 17, g: 24, b: 39) : Rgba8(r: 255, g: 255, b: 255)
+      let primaryInk = isDark ? Rgba8(r: 243, g: 244, b: 246) : Rgba8(r: 19, g: 22, b: 28)
+      let rule = isDark ? Rgba8(r: 55, g: 65, b: 81) : Rgba8(r: 221, g: 224, b: 227)
+      let focus = Rgba8(r: 59, g: 107, b: 223)
+      let selectionBg = isDark ? Rgba8(r: 30, g: 58, b: 138) : Rgba8(r: 233, g: 240, b: 255)
+      let selectionInk = isDark ? Rgba8(r: 191, g: 219, b: 254) : Rgba8(r: 29, g: 78, b: 216)
+
+      let fallbackRgba: (Rgba8, Rgba8) = {
+        switch tone {
+        case .default: return (surfaceBg, primaryInk)
+        case .subdued: return (rule, isDark ? Rgba8(r: 156, g: 163, b: 175) : Rgba8(r: 75, g: 85, b: 99))
+        case .brand: return (selectionBg, selectionInk)
+        case .success: return (isDark ? Rgba8(r: 6, g: 78, b: 59) : Rgba8(r: 209, g: 250, b: 229), isDark ? Rgba8(r: 110, g: 231, b: 183) : Rgba8(r: 4, g: 120, b: 87))
+        case .warning: return (isDark ? Rgba8(r: 120, g: 53, b: 15) : Rgba8(r: 254, g: 243, b: 199), isDark ? Rgba8(r: 252, g: 211, b: 77) : Rgba8(r: 180, g: 83, b: 9))
+        case .critical: return (isDark ? Rgba8(r: 127, g: 29, b: 29) : Rgba8(r: 254, g: 226, b: 226), isDark ? Rgba8(r: 252, g: 165, b: 165) : Rgba8(r: 185, g: 28, b: 28))
+        case .info: return (selectionBg, isDark ? Rgba8(r: 147, g: 197, b: 253) : Rgba8(r: 30, g: 64, b: 175))
+        }
+      }()
+
+      var fill: ResolvedPaint = .transparent
+      var border: ResolvedPaint = .transparent
+      var ink = fallbackRgba.1
+      switch concreteAppearance {
+      case .plain:
+        break
+      case .subtle:
+        fill = .solid(fallbackRgba.0)
+        border = .solid(rule)
+      case .outline:
+        border = .solid(fallbackRgba.1)
+      case .solid:
+        let solidBg = (tone == .default || tone == .subdued) ? primaryInk : fallbackRgba.1
+        fill = .solid(solidBg)
+        border = .solid(solidBg)
+        ink = isDark && (tone == .default || tone == .subdued)
+          ? Rgba8(r: 17, g: 24, b: 39) : Rgba8(r: 255, g: 255, b: 255)
+      }
+
+      var focusRing: Rgba8? = nil
+      var selIndicator: Rgba8? = nil
+      if runtime.selection != .unselected {
+        fill = .solid(selectionBg)
+        ink = selectionInk
+        selIndicator = selectionInk
+        if concreteAppearance != .plain { border = .solid(selectionInk) }
+      }
+      if runtime.validation == .invalid {
+        let crit = isDark ? Rgba8(r: 252, g: 165, b: 165) : Rgba8(r: 185, g: 28, b: 28)
+        border = .solid(crit)
+        if runtime.selection == .unselected {
+          ink = crit
+          if concreteAppearance != .plain {
+            fill = .solid(isDark ? Rgba8(r: 127, g: 29, b: 29) : Rgba8(r: 254, g: 226, b: 226))
+          }
+        }
+      }
+      if runtime.availability == .enabled && runtime.focus == .focusVisible {
+        focusRing = focus
+      }
+      if runtime.availability == .disabled {
+        focusRing = nil
+        if runtime.selection == .unselected {
+          let muted = Rgba8(r: 107, g: 114, b: 128)
+          ink = muted
+          if concreteAppearance != .plain {
+            fill = .solid(isDark ? Rgba8(r: 31, g: 41, b: 55) : Rgba8(r: 243, g: 244, b: 246))
+            border = .solid(rule)
+          }
+        }
+      }
+
+      return ResolvedStateStyle(
+        concreteSurface: concreteSurface,
+        concreteAppearance: concreteAppearance,
+        polarity: polarity,
+        surfaceBg: surfaceBg,
+        decorativeRule: rule,
+        fill: fill,
+        ink: ink,
+        border: border,
+        iconInk: ink,
+        focusRing: focusRing,
+        selectionIndicator: selIndicator)
+    }
+  }
+
+  /// Install the Fuaran tone theme and optional compiled §21.1 `ResolvedTheme`.
+  /// Follows the platform light/dark preference by default; pass `dark` to force a scheme.
   public struct FuaranTheme<Content: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     private let forcedDark: Bool?
+    private let resolvedTheme: ResolvedTheme?
     private let content: Content
 
-    public init(dark: Bool? = nil, @ViewBuilder content: () -> Content) {
+    public init(
+      dark: Bool? = nil,
+      resolvedTheme: ResolvedTheme? = nil,
+      @ViewBuilder content: () -> Content
+    ) {
       self.forcedDark = dark
+      self.resolvedTheme = resolvedTheme
       self.content = content()
     }
 
     public var body: some View {
       let dark = forcedDark ?? (colorScheme == .dark)
-      content.environment(\.fuaranTones, dark ? DarkTones : LightTones)
+      content
+        .environment(\.fuaranTones, dark ? DarkTones : LightTones)
+        .environment(\.fuaranThemeMode, dark ? .dark : .light)
+        .environment(\.fuaranResolvedTheme, resolvedTheme)
+        .environment(\.fuaranSurface, .canvas)
+    }
+  }
+
+  /// State-aware button style resolving `Plain | Subtle | Outline | Solid` + `Auto`
+  /// rules and all 5 runtime state layers (`Selection < Validation < Pointer < Focus < Availability`)
+  /// from `ResolvedTheme` when installed.
+  public struct FuaranSurfaceButtonStyle: ButtonStyle {
+    public let style: SemanticStyle
+    public let isDisabled: Bool
+    public let isSelected: Bool
+    public let isInvalid: Bool
+    public let isFocused: Bool
+
+    public init(
+      style: SemanticStyle,
+      isDisabled: Bool = false,
+      isSelected: Bool = false,
+      isInvalid: Bool = false,
+      isFocused: Bool = false
+    ) {
+      self.style = style
+      self.isDisabled = isDisabled
+      self.isSelected = isSelected
+      self.isInvalid = isInvalid
+      self.isFocused = isFocused
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+      ButtonBody(
+        label: configuration.label,
+        isPressed: configuration.isPressed,
+        style: style,
+        isDisabled: isDisabled,
+        isSelected: isSelected,
+        isInvalid: isInvalid,
+        isFocused: isFocused)
+    }
+
+    private struct ButtonBody<Label: View>: View {
+      @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+      @Environment(\.fuaranThemeMode) private var themeMode
+      @Environment(\.fuaranSurface) private var parentSurface
+      @Environment(\.fuaranTones) private var tones
+      @State private var isHovered = false
+
+      let label: Label
+      let isPressed: Bool
+      let style: SemanticStyle
+      let isDisabled: Bool
+      let isSelected: Bool
+      let isInvalid: Bool
+      let isFocused: Bool
+
+      var body: some View {
+        let runtime = RuntimeState(
+          selection: isSelected ? .selected : .unselected,
+          validation: isInvalid ? .invalid : .valid,
+          pointer: isPressed ? .pressed : (isHovered ? .hover : .rest),
+          focus: isFocused ? .focusVisible : .unfocused,
+          availability: isDisabled ? .disabled : .enabled)
+        let resolved = FuaranStyleResolver.resolve(
+          theme: resolvedTheme,
+          mode: themeMode,
+          parentSurface: parentSurface,
+          nodeKind: "Button",
+          boxRole: nil,
+          tone: style.tone,
+          appearance: style.appearance,
+          surface: style.surface,
+          tones: tones,
+          runtime: runtime)
+        let radius = CGFloat(resolvedTheme?.spatial?.cornerRadiusPx ?? 6.0)
+        let borderWidth = CGFloat(resolvedTheme?.spatial?.borderWeightPx ?? 1.0)
+        let padX = FuaranSpacing.gap(style.weight) + 4
+        let padY = FuaranSpacing.pad(style.weight)
+
+        let shape = RoundedRectangle(cornerRadius: radius)
+        let basePad = resolved.concreteAppearance == .plain
+          ? AnyView(label.padding(.horizontal, 4).padding(.vertical, 2))
+          : AnyView(label.padding(.horizontal, padX).padding(.vertical, padY))
+
+        basePad
+          .foregroundStyle(Color.fuaran(resolved.ink))
+          .background(
+            resolved.fill.rgba.map { Color.fuaran($0) } ?? Color.clear,
+            in: shape)
+          .overlay(
+            shape.stroke(
+              resolved.border.rgba.map { Color.fuaran($0) } ?? Color.clear,
+              lineWidth: resolved.border.isTransparent ? 0 : borderWidth))
+          .overlay(
+            shape
+              .inset(by: -2)
+              .stroke(
+                resolved.focusRing.map { Color.fuaran($0) } ?? Color.clear,
+                lineWidth: resolved.focusRing == nil ? 0 : 2))
+          .onHover { isHovered = $0 }
+      }
     }
   }
 

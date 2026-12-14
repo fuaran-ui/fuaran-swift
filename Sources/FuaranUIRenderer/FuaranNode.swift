@@ -111,18 +111,18 @@
     switch node.kind {
     // Layout
     case .box(let k): return AnyView(RenderBox(k: k, style: node.style, ctx: ctx))
-    case .divider(let k): return AnyView(RenderDivider(k: k, ctx: ctx))
+    case .divider(let k): return AnyView(RenderDivider(k: k, style: node.style, ctx: ctx))
     case .splitPanel(let k): return AnyView(RenderSplitPanel(k: k, ctx: ctx))
-    case .tabs(let k): return AnyView(RenderTabs(k: k, ctx: ctx))
+    case .tabs(let k): return AnyView(RenderTabs(k: k, style: node.style, ctx: ctx))
     case .stepper(let k): return AnyView(RenderStepper(k: k, ctx: ctx))
     case .summaryList(let k): return AnyView(RenderSummaryList(k: k, ctx: ctx))
     case .disclosure(let k): return AnyView(RenderDisclosure(k: k, ctx: ctx))
-    case .modal(let k): return AnyView(RenderModal(k: k, ctx: ctx))
+    case .modal(let k): return AnyView(RenderModal(k: k, style: node.style, ctx: ctx))
     case .scrollArea(let k): return AnyView(RenderScrollArea(k: k, ctx: ctx))
     // Display
     case .heading(let k): return AnyView(RenderHeading(k: k, style: node.style, ctx: ctx))
-    case .text(let k): return AnyView(Text(ctx.resolveText(k.text)).padding(2))
-    case .markdown(let k): return AnyView(Text(ctx.resolveText(k.text)).padding(2))
+    case .text(let k): return AnyView(RenderText(text: k.text, style: node.style, ctx: ctx))
+    case .markdown(let k): return AnyView(RenderText(text: k.text, style: node.style, ctx: ctx))
     case .metric(let k): return AnyView(RenderMetric(k: k, style: node.style, ctx: ctx))
     case .badge(let k): return AnyView(RenderBadge(k: k, style: node.style, ctx: ctx))
     case .sparkline(let k): return AnyView(RenderSparkline(k: k, ctx: ctx))
@@ -132,7 +132,7 @@
     case .icon(let k): return AnyView(RenderIcon(k: k, style: node.style, ctx: ctx))
     case .fact(let k): return AnyView(RenderFact(k: k, style: node.style, ctx: ctx))
     case .labelValueRow(let k): return AnyView(RenderLabelValueRow(k: k, style: node.style, ctx: ctx))
-    case .link(let k): return AnyView(RenderLink(k: k, ctx: ctx))
+    case .link(let k): return AnyView(RenderLink(k: k, style: node.style, ctx: ctx))
     case .image(let k): return AnyView(RenderImage(k: k, ctx: ctx))
     case .media(let k): return AnyView(RenderMedia(k: k, ctx: ctx))
     case .embed(let k): return AnyView(RenderEmbed(k: k, ctx: ctx))
@@ -310,23 +310,63 @@
   // ── Layout ────────────────────────────────────────────────────────────────
 
   private struct RenderBox: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
+    @Environment(\.fuaranTones) private var tones
     let k: BoxSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let base = VStack(alignment: .leading, spacing: 4) { inner }
-      let isRegion = style.surface == .region || style.appearance == .outline
-      switch k.role {
-      case .group, .section, .main, .navigation, .aside, .header, .footer:
-        if isRegion {
-          base
-            .padding(10)
-            .background(Color.gray.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .padding(4)
-        } else {
-          base.padding(k.role == .section ? 8 : 2)
+      let resolved = FuaranStyleResolver.resolve(
+        theme: resolvedTheme,
+        mode: themeMode,
+        parentSurface: parentSurface,
+        nodeKind: "Box",
+        boxRole: k.role,
+        tone: style.tone,
+        appearance: style.appearance,
+        surface: style.surface,
+        tones: tones)
+      let cornerRadius = CGFloat(resolvedTheme?.spatial?.cornerRadiusPx ?? 8.0)
+      let borderWidth = CGFloat(resolvedTheme?.spatial?.borderWeightPx ?? 1.0)
+      let pad: CGFloat = {
+        switch k.role {
+        case .main: return 12
+        case .section: return 10
+        case .navigation, .header, .footer, .aside: return 8
+        case .group:
+          return (resolved.concreteAppearance != .plain || resolved.concreteSurface != parentSurface)
+            ? 8 : 2
         }
+      }()
+      let shape = RoundedRectangle(cornerRadius: cornerRadius)
+      let bgColor: Color = {
+        if let fill = resolved.fill.rgba { return Color.fuaran(fill) }
+        if resolvedTheme != nil && resolved.concreteSurface != parentSurface {
+          return Color.fuaran(resolved.surfaceBg)
+        }
+        if resolvedTheme == nil && (style.surface == .region || style.appearance == .outline) {
+          return Color.gray.opacity(0.06)
+        }
+        return Color.clear
+      }()
+      let styled = VStack(alignment: .leading, spacing: 4) { inner }
+        .padding(pad)
+        .foregroundStyle(resolvedTheme != nil ? Color.fuaran(resolved.ink) : Color.primary)
+        .background(bgColor, in: shape)
+        .overlay(
+          shape.stroke(
+            resolved.border.rgba.map { Color.fuaran($0) } ?? Color.clear,
+            lineWidth: resolved.border.isTransparent ? 0 : borderWidth))
+        .environment(\.fuaranSurface, resolved.concreteSurface)
+
+      if resolved.concreteSurface != parentSurface || !resolved.border.isTransparent
+        || !resolved.fill.isTransparent
+      {
+        styled.padding(4)
+      } else {
+        styled
       }
     }
 
@@ -339,18 +379,49 @@
   }
 
   private struct RenderDivider: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
+    @Environment(\.fuaranTones) private var tones
     let k: DividerSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
+      let resolved = resolvedTheme.map {
+        $0.resolveStateStyle(
+          mode: themeMode,
+          parentSurface: parentSurface,
+          nodeKind: "Divider",
+          boxRole: nil,
+          tone: style.tone,
+          requestedAppearance: style.appearance,
+          requestedSurface: style.surface)
+      }
+      let ruleColor = resolved.map { Color.fuaran($0.decorativeRule) }
+      let borderWidth = CGFloat(resolvedTheme?.spatial?.borderWeightPx ?? 1.0)
+      let labelColor: Color = {
+        if let theme = resolvedTheme, let res = resolved {
+          return Color.fuaran(theme.surfacePalette(mode: themeMode, surface: res.concreteSurface).baselines.mutedInk)
+        }
+        return Color.secondary
+      }()
+      let _ = tones
+      @ViewBuilder func ruleLine() -> some View {
+        if let ruleColor {
+          Rectangle().fill(ruleColor).frame(height: max(borderWidth, 1.0))
+        } else {
+          Divider()
+        }
+      }
       if let label = k.label {
         HStack(spacing: 8) {
-          Divider()
-          Text(ctx.resolveText(label)).font(.caption).foregroundStyle(.secondary)
-          Divider()
+          ruleLine()
+          Text(ctx.resolveText(label)).font(.caption).foregroundStyle(labelColor)
+          ruleLine()
         }
         .padding(.vertical, 4)
       } else {
-        Divider().padding(.vertical, 4)
+        ruleLine().padding(.vertical, 4)
       }
     }
   }
@@ -366,22 +437,55 @@
   }
 
   private struct RenderTabs: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
+    @Environment(\.fuaranTones) private var tones
     let k: TabsSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
       let active = min(max(ctx.resolveInt(k.activeIndex, 0), 0), max(k.children.count - 1, 0))
+      let surface = resolvedTheme?.resolveConcreteSurface(
+        parentSurface: parentSurface, nodeKind: "Tabs", boxRole: nil, requestedSurface: style.surface)
+        ?? ConcreteSurface.fromWire(style.surface) ?? parentSurface
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 4) {
           ForEach(k.children.indices, id: \.self) { i in
             let label =
               k.tabHeaders.flatMap { $0.indices.contains(i) ? ctx.resolveText($0[i].label) : nil }
               ?? "Tab \(i + 1)"
-            Text(label).font(.system(size: 13, weight: i == active ? .bold : .regular)).padding(4)
+            let selected = i == active
+            let tabStyle = FuaranStyleResolver.resolve(
+              theme: resolvedTheme,
+              mode: themeMode,
+              parentSurface: surface,
+              nodeKind: "Tabs",
+              boxRole: nil,
+              tone: style.tone,
+              appearance: style.appearance,
+              surface: .auto,
+              tones: tones,
+              runtime: RuntimeState(selection: selected ? .selected : .unselected))
+            VStack(spacing: 2) {
+              Text(label)
+                .font(.system(size: 13, weight: selected ? .bold : .regular))
+                .foregroundStyle(resolvedTheme != nil ? Color.fuaran(tabStyle.ink) : Color.primary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(tabStyle.fill.rgba.map { Color.fuaran($0) } ?? Color.clear)
+              if let ind = tabStyle.selectionIndicator {
+                Rectangle().fill(Color.fuaran(ind)).frame(height: 2)
+              }
+            }
           }
         }
         Divider()
-        if k.children.indices.contains(active) { FuaranNode(k.children[active], ctx) }
+        if k.children.indices.contains(active) {
+          FuaranNode(k.children[active], ctx).environment(\.fuaranSurface, surface)
+        }
       }
+      .environment(\.fuaranSurface, surface)
     }
   }
 
@@ -431,9 +535,31 @@
   }
 
   private struct RenderModal: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
+    @Environment(\.fuaranTones) private var tones
     let k: ModalSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
+      let resolved = FuaranStyleResolver.resolve(
+        theme: resolvedTheme,
+        mode: themeMode,
+        parentSurface: parentSurface,
+        nodeKind: "Modal",
+        boxRole: nil,
+        tone: style.tone,
+        appearance: style.appearance,
+        surface: style.surface,
+        tones: tones)
+      let cornerRadius = CGFloat(resolvedTheme?.spatial?.cornerRadiusPx ?? 8.0)
+      let borderWidth = CGFloat(resolvedTheme?.spatial?.borderWeightPx ?? 1.0)
+      let shape = RoundedRectangle(cornerRadius: cornerRadius)
+      let bg = resolved.fill.rgba.map { Color.fuaran($0) }
+        ?? (resolvedTheme != nil ? Color.fuaran(resolved.surfaceBg) : Color.gray.opacity(0.06))
+      let borderCol = resolved.border.rgba.map { Color.fuaran($0) }
+        ?? (resolvedTheme != nil ? Color.fuaran(resolved.decorativeRule) : Color.clear)
       VStack(alignment: .leading, spacing: 4) {
         if let heading = k.heading {
           Text(ctx.resolveText(heading)).font(.system(size: 15, weight: .bold))
@@ -441,9 +567,11 @@
         NodeStack(children: k.children, ctx: ctx)
       }
       .padding(10)
-      .background(Color.gray.opacity(0.06))
-      .clipShape(RoundedRectangle(cornerRadius: 8))
+      .foregroundStyle(resolvedTheme != nil ? Color.fuaran(resolved.ink) : Color.primary)
+      .background(bg, in: shape)
+      .overlay(shape.stroke(borderCol, lineWidth: resolvedTheme != nil ? borderWidth : 0))
       .padding(4)
+      .environment(\.fuaranSurface, resolved.concreteSurface)
     }
   }
 
@@ -509,6 +637,9 @@
   /// glyph name; a labelled icon carries the label. An icon announced as "sparkles" is
   /// worse than one announced as nothing at all.
   private struct RenderIcon: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     @Environment(\.fuaranTones) private var tones
     let k: IconSpec
     let style: SemanticStyle
@@ -520,9 +651,23 @@
         case .medium: 14
         case .large: 20
         }
+      let tint: Color = {
+        if let theme = resolvedTheme {
+          let resolved = theme.resolveStateStyle(
+            mode: themeMode,
+            parentSurface: parentSurface,
+            nodeKind: "Icon",
+            boxRole: nil,
+            tone: style.tone,
+            requestedAppearance: style.appearance,
+            requestedSurface: style.surface)
+          return Color.fuaran(resolved.iconInk)
+        }
+        return tones.swatch(style.tone).accent
+      }()
       Text(k.icon)
         .font(.system(size: size))
-        .foregroundStyle(tones.swatch(style.tone).accent)
+        .foregroundStyle(tint)
         .accessibilityHidden(k.label == nil)
         .accessibilityLabel(k.label ?? "")
     }
@@ -530,13 +675,59 @@
 
   // ── Display ───────────────────────────────────────────────────────────────
 
+  private struct RenderText: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
+    let text: TextSource
+    let style: SemanticStyle
+    let ctx: BindingContext
+    var body: some View {
+      let tint: Color = {
+        if let theme = resolvedTheme {
+          let resolved = theme.resolveStateStyle(
+            mode: themeMode,
+            parentSurface: parentSurface,
+            nodeKind: "Text",
+            boxRole: nil,
+            tone: style.tone,
+            requestedAppearance: style.appearance,
+            requestedSurface: style.surface)
+          return Color.fuaran(resolved.ink)
+        }
+        return Color.primary
+      }()
+      Text(ctx.resolveText(text)).foregroundStyle(tint).padding(2)
+    }
+  }
+
   private struct RenderHeading: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     let k: HeadingSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
       let size = headingSize(style.role, k.level)
-      Text(ctx.resolveText(k.text)).font(.system(size: size, weight: .bold)).padding(.vertical, 2)
+      let tint: Color = {
+        if let theme = resolvedTheme {
+          let resolved = theme.resolveStateStyle(
+            mode: themeMode,
+            parentSurface: parentSurface,
+            nodeKind: "Heading",
+            boxRole: nil,
+            tone: style.tone,
+            requestedAppearance: style.appearance,
+            requestedSurface: style.surface)
+          return Color.fuaran(resolved.ink)
+        }
+        return Color.primary
+      }()
+      Text(ctx.resolveText(k.text))
+        .font(.system(size: size, weight: .bold))
+        .foregroundStyle(tint)
+        .padding(.vertical, 2)
     }
   }
 
@@ -578,19 +769,48 @@
   }
 
   private struct RenderBadge: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     @Environment(\.fuaranTones) private var tones
     let k: BadgeSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = style.tone == .default ? tones.subdued : tones.swatch(style.tone)
-      Text(ctx.resolveText(k.label))
-        .font(.caption)
-        .foregroundStyle(swatch.onContainer)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(swatch.container)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+      let badgeView: AnyView = {
+        if let theme = resolvedTheme {
+          let resolved = theme.resolveStateStyle(
+            mode: themeMode,
+            parentSurface: parentSurface,
+            nodeKind: "Badge",
+            boxRole: nil,
+            tone: style.tone,
+            requestedAppearance: style.appearance,
+            requestedSurface: style.surface)
+          let shape = RoundedRectangle(cornerRadius: 8)
+          return AnyView(
+            Text(ctx.resolveText(k.label))
+              .font(.caption)
+              .foregroundStyle(Color.fuaran(resolved.ink))
+              .padding(.horizontal, 8)
+              .padding(.vertical, 2)
+              .background(resolved.fill.rgba.map { Color.fuaran($0) } ?? Color.clear, in: shape)
+              .overlay(
+                shape.stroke(
+                  resolved.border.rgba.map { Color.fuaran($0) } ?? Color.clear,
+                  lineWidth: resolved.border.isTransparent ? 0 : 1)))
+        }
+        let swatch = style.tone == .default ? tones.subdued : tones.swatch(style.tone)
+        return AnyView(
+          Text(ctx.resolveText(k.label))
+            .font(.caption)
+            .foregroundStyle(swatch.onContainer)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(swatch.container)
+            .clipShape(RoundedRectangle(cornerRadius: 8)))
+      }()
+      badgeView
     }
   }
 
@@ -769,22 +989,51 @@
   }
 
   private struct RenderCallout: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     @Environment(\.fuaranTones) private var tones
     let k: CalloutSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = tones.swatch(style.tone)
-      VStack(alignment: .leading, spacing: 2) {
-        if let heading = k.heading {
-          Text(ctx.resolveText(heading)).font(.system(size: 14, weight: .bold)).foregroundStyle(
-            swatch.onContainer)
+      if let theme = resolvedTheme {
+        let resolved = theme.resolveStateStyle(
+          mode: themeMode,
+          parentSurface: parentSurface,
+          nodeKind: "Callout",
+          boxRole: nil,
+          tone: style.tone,
+          requestedAppearance: style.appearance,
+          requestedSurface: style.surface)
+        let shape = RoundedRectangle(cornerRadius: CGFloat(theme.spatial?.cornerRadiusPx ?? 6.0))
+        let borderW = CGFloat(theme.spatial?.borderWeightPx ?? 1.0)
+        VStack(alignment: .leading, spacing: 2) {
+          if let heading = k.heading {
+            Text(ctx.resolveText(heading)).font(.system(size: 14, weight: .bold))
+              .foregroundStyle(Color.fuaran(resolved.ink))
+          }
+          Text(ctx.resolveText(k.body)).foregroundStyle(Color.fuaran(resolved.ink))
         }
-        Text(ctx.resolveText(k.body)).foregroundStyle(swatch.onContainer)
+        .padding(10)
+        .background(resolved.fill.rgba.map { Color.fuaran($0) } ?? Color.clear, in: shape)
+        .overlay(
+          shape.stroke(
+            resolved.border.rgba.map { Color.fuaran($0) } ?? Color.clear,
+            lineWidth: resolved.border.isTransparent ? 0 : borderW))
+      } else {
+        let swatch = tones.swatch(style.tone)
+        VStack(alignment: .leading, spacing: 2) {
+          if let heading = k.heading {
+            Text(ctx.resolveText(heading)).font(.system(size: 14, weight: .bold)).foregroundStyle(
+              swatch.onContainer)
+          }
+          Text(ctx.resolveText(k.body)).foregroundStyle(swatch.onContainer)
+        }
+        .padding(10)
+        .background(swatch.container)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
       }
-      .padding(10)
-      .background(swatch.container)
-      .clipShape(RoundedRectangle(cornerRadius: 6))
     }
   }
 
@@ -845,11 +1094,28 @@
   }
 
   private struct RenderLink: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     let k: LinkSpec
+    let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      Text(ctx.resolveText(k.label)).foregroundStyle(Color(red: 0.08, green: 0.40, blue: 0.75))
-        .padding(2)
+      let tint: Color = {
+        if let theme = resolvedTheme {
+          let resolved = theme.resolveStateStyle(
+            mode: themeMode,
+            parentSurface: parentSurface,
+            nodeKind: "Link",
+            boxRole: nil,
+            tone: style.tone == .default ? .brand : style.tone,
+            requestedAppearance: style.appearance,
+            requestedSurface: style.surface)
+          return Color.fuaran(resolved.ink)
+        }
+        return Color(red: 0.08, green: 0.40, blue: 0.75)
+      }()
+      Text(ctx.resolveText(k.label)).foregroundStyle(tint).padding(2)
     }
   }
 
@@ -1046,17 +1312,40 @@
   }
 
   private struct RenderToast: View {
+    @Environment(\.fuaranResolvedTheme) private var resolvedTheme
+    @Environment(\.fuaranThemeMode) private var themeMode
+    @Environment(\.fuaranSurface) private var parentSurface
     @Environment(\.fuaranTones) private var tones
     let k: ToastSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let swatch = tones.swatch(style.tone)
-      Text(ctx.resolveText(k.message))
-        .foregroundStyle(swatch.onContainer)
-        .padding(8)
-        .background(swatch.container)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+      if let theme = resolvedTheme {
+        let resolved = theme.resolveStateStyle(
+          mode: themeMode,
+          parentSurface: parentSurface,
+          nodeKind: "Toast",
+          boxRole: nil,
+          tone: style.tone,
+          requestedAppearance: style.appearance,
+          requestedSurface: style.surface)
+        let shape = RoundedRectangle(cornerRadius: CGFloat(theme.spatial?.cornerRadiusPx ?? 6.0))
+        Text(ctx.resolveText(k.message))
+          .foregroundStyle(Color.fuaran(resolved.ink))
+          .padding(8)
+          .background(resolved.fill.rgba.map { Color.fuaran($0) } ?? Color.clear, in: shape)
+          .overlay(
+            shape.stroke(
+              resolved.border.rgba.map { Color.fuaran($0) } ?? Color.clear,
+              lineWidth: resolved.border.isTransparent ? 0 : 1))
+      } else {
+        let swatch = tones.swatch(style.tone)
+        Text(ctx.resolveText(k.message))
+          .foregroundStyle(swatch.onContainer)
+          .padding(8)
+          .background(swatch.container)
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+      }
     }
   }
 
@@ -1405,30 +1694,18 @@
     // Interaction round-trip (Phase 541): dispatch onClick through the live host
     // when one is present; inert (the static-floor behaviour) when the sink is nil.
     @Environment(\.fuaranActionSink) private var sink
-    @Environment(\.fuaranTones) private var tones
+    @FocusState private var isFocused: Bool
     let k: ButtonSpec
     let style: SemanticStyle
     let ctx: BindingContext
     var body: some View {
-      let btn = Button(ctx.resolveText(k.label)) { sink?.send(k.onClick) }.disabled(
-        ctx.resolveBool(k.disabled))
-      let swatch = tones.swatch(style.tone)
-      switch style.appearance {
-      case .solid:
-        btn
-          .padding(.horizontal, 10)
-          .padding(.vertical, 4)
-          .foregroundStyle(swatch.onContainer)
-          .background(swatch.container)
-          .clipShape(RoundedRectangle(cornerRadius: 6))
-      case .outline:
-        btn
-          .padding(.horizontal, 10)
-          .padding(.vertical, 4)
-          .overlay(RoundedRectangle(cornerRadius: 6).stroke(swatch.accent, lineWidth: 1))
-      case .subtle, .plain, .auto:
-        btn
-      }
+      let isDisabled = ctx.resolveBool(k.disabled)
+      Button(ctx.resolveText(k.label)) { sink?.send(k.onClick) }
+        .buttonStyle(
+          FuaranSurfaceButtonStyle(style: style, isDisabled: isDisabled, isFocused: isFocused)
+        )
+        .focused($isFocused)
+        .disabled(isDisabled)
     }
   }
 

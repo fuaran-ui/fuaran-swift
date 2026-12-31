@@ -69,6 +69,71 @@ final class SessionTests: XCTestCase {
       }
     }
 
+    // ── Local dispatch (Phase 2131) ──────────────────────────────────────────
+
+    private let toggleTree = #"""
+      {"id":"root","kind":{"$type":"Box","children":[{"id":"on","kind":{"$type":"Button","label":"On","onClick":{"$type":"Chain","ops":[{"$type":"SetState","key":"lamp","value":"lit"},{"$type":"Focus","nodeId":"readout"}]}}},{"id":"readout","kind":{"$type":"Markdown","text":{"$type":"Bound","binding":{"$type":"State","defaultValue":"dark","key":"lamp"}}}}],"layout":{"$type":"Auto"}}}
+      """#
+
+    private func readout(_ session: FuaranSession) async throws -> TextSource? {
+      let node = try RenderProjection.decodeNode(await session.resolvedTreeJSON())
+      guard case .box(let box) = node.kind, case .markdown(let spec)? = box.children.last?.kind
+      else { return nil }
+      return spec.text
+    }
+
+    /// A state toggle runs with nothing but the session: no server, no transport.
+    func testALocalToggleRunsInTheCore() async throws {
+      let session = try FuaranSession(treeJSON: toggleTree)
+      try await session.setDispatchPolicy(
+        DispatchPolicy(actions: .only(["Chain", "SetState", "Focus"]), effects: .only(["Focus"])))
+      let before = try await readout(session)
+      XCTAssertEqual(before, .literal("dark"))
+
+      let step = try await session.dispatch(nodeId: "on", event: "click")
+      let after = try await readout(session)
+      XCTAssertEqual(after, .literal("lit"))
+      XCTAssertFalse(step.delta.isEmpty)
+      XCTAssertEqual(step.toPerform.map(\.kind), ["Focus"])
+      XCTAssertEqual(step.toPerform.first?.members["nodeId"], .string("readout"))
+    }
+
+    /// An effect this host never said it performs is reported, with its denial,
+    /// and is not among the ones to perform.
+    func testAnUndeclaredEffectIsReportedAndNotHandedOver() async throws {
+      let session = try FuaranSession(treeJSON: toggleTree)
+      try await session.setDispatchPolicy(DispatchPolicy(actions: .all))
+      let step = try await session.dispatch(nodeId: "on", event: "click")
+      XCTAssertEqual(step.effects.map(\.document), [#"{"kind":"Focus","nodeId":"readout"}"#])
+      XCTAssertNotNil(step.effects.first?.denial)
+      XCTAssertTrue(step.toPerform.isEmpty)
+    }
+
+    /// A session that declared nothing runs nothing, and says which check refused.
+    func testDispatchIsDeniedUntilAPolicyIsDeclared() async throws {
+      let session = try FuaranSession(treeJSON: toggleTree)
+      do {
+        try await session.dispatch(nodeId: "on", event: "click")
+        XCTFail("an undeclared session must refuse the event")
+      } catch let e as FuaranError {
+        XCTAssertEqual(e.errorClass, "dispatch")
+        XCTAssertEqual(e.code, "DispatchDenied")
+      }
+      let unchanged = try await readout(session)
+      XCTAssertEqual(unchanged, .literal("dark"))
+    }
+
+    /// The core judges a policy's names, so a misspelt one is an error here.
+    func testAPolicyNamingAnUnknownActionIsRefused() async throws {
+      let session = try FuaranSession(treeJSON: toggleTree)
+      do {
+        try await session.setDispatchPolicy(DispatchPolicy(actions: .only(["Setstate"])))
+        XCTFail("an unknown action name must be refused")
+      } catch let e as FuaranError {
+        XCTAssertEqual(e.errorClass, "request")
+      }
+    }
+
     /// The session renders its tree to a non-empty HTML fragment.
     func testRenderProducesHtml() async throws {
       let session = try FuaranSession(treeJSON: headingTree)

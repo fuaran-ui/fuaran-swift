@@ -5,6 +5,14 @@ entry says whether it is additive, a behaviour change, or a break.
 
 ## Unreleased
 
+### Added (Phase 2131: a control's action runs locally, in the Rust core)
+
+- **Additive:** `FuaranSession.dispatch(nodeId:event:payload:)`, `setDispatchPolicy(_:)` and
+  `resolvedTreeJSON()`, with `DispatchPolicy`, `EventValue` and `DispatchStep`. Default-deny: a
+  session refuses every event until it declares a policy. `fuaran.h` gains `fuaran_session_dispatch`,
+  `fuaran_session_set_dispatch_policy` and `fuaran_session_resolved_tree_json`, so the linked core
+  must be one that exports them.
+
 ### Added (Phase 3163: native §21.1 `ResolvedTheme` lookup & SwiftUI consumption)
 
 - **Additive:** Bounded §21.1 `ResolvedTheme` decoder and zero-math O(1) lookup table in `FuaranUI`

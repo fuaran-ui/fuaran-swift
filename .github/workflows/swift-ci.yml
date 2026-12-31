@@ -10,7 +10,8 @@
 # further leg:
 #   • swift-core   — checks out the fuaran-rs reference core beside this repository, byte-compares
 #                    the C header copy against it, and links the core staticlib so the C-ABI
-#                    SessionTests run instead of skipping (Phase 539).
+#                    SessionTests run instead of skipping (Phase 539). The driver-semantics
+#                    scenarios run here too (Phase 2131).
 #
 # There is no xcframework job. One existed and reported success while assembling nothing
 # (see the README's "Consuming a live session"); it was removed rather than left green.
@@ -61,6 +62,11 @@ on:
       - "dev-scripts/**"
       - ".github/workflows/swift-ci.yml"
   workflow_dispatch:
+    inputs:
+      core-ref:
+        description: "fuaran-rs ref to build the core leg against (default: its default branch)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -239,6 +245,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: fuaran-ui/fuaran-rs
+          # Empty on a push or a pull request, which is the default branch. A manual
+          # run can name an unlanded core ref, so a change to both sides of the
+          # C-ABI can be certified before either lands.
+          ref: ${{ inputs.core-ref }}
           path: fuaran-rs
 
       # fuaran-rs depends on the Core spine by path (`../fuaran-core-rs`), so it sits beside it.
@@ -288,6 +298,16 @@ jobs:
           path: _corpus
       - name: Place corpus as the fuaran-swift sibling (<repo>/../wire-format-fixtures)
         run: mv _corpus "$GITHUB_WORKSPACE/wire-format-fixtures"
+
+      # The program wire specification carries the driver-semantics scenarios the
+      # session's local dispatch is certified against (Phase 2131). Pinned, so a
+      # change there never reddens this repository without a commit of its own.
+      - name: Checkout the program wire specification (driver-semantics scenarios)
+        uses: actions/checkout@v4
+        with:
+          repository: Fuaran-Core/fuaran-program-specification
+          ref: 2c4f3138c35c7c8e4461505e9df224e7df0e0b5f
+          path: fuaran-program-spec
 
       # See the same step in the `swift` job for why the assert and the report are
       # two claims rather than one.
@@ -349,6 +369,8 @@ jobs:
           # Package.swift adds the FuaranCore target + FUARAN_CORE_AVAILABLE when it finds
           # the staticlib at this path.
           FUARAN_RS_STATICLIB_DIR: ${{ github.workspace }}/fuaran-rs/target/debug
+          # Declared, so an unreadable corpus FAILS DriverSemanticsTests, not skips it.
+          FUARAN_PROGRAM_SPEC: ${{ github.workspace }}/fuaran-program-spec
         run: |
           swift build -v
           swift test -v

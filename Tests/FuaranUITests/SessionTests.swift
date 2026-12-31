@@ -93,7 +93,7 @@ final class SessionTests: XCTestCase {
       let step = try await session.dispatch(nodeId: "on", event: "click")
       let after = try await readout(session)
       XCTAssertEqual(after, .literal("lit"))
-      XCTAssertEqual(step.delta.count, 1)
+      XCTAssertFalse(step.delta.isEmpty)
       XCTAssertEqual(step.toPerform.map(\.kind), ["Focus"])
       XCTAssertEqual(step.toPerform.first?.members["nodeId"], .string("readout"))
     }

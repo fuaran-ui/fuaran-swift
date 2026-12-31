@@ -199,6 +199,12 @@ The certified Rust reference core is wired under the Swift surface through a C-A
   code + message (+ `class`/`path`/`batchIndex`) — from the `fuaran_last_error` envelope on an open
   failure, or the `{"error":{…}}` operation envelope on an apply/decode failure; no silent-nil paths.
 
+- **Local dispatch (Phase 2131) reads no action.** `FuaranSession.dispatch` names a node and an event;
+  the core interprets, and this surface performs the effects handed back. Never match on an action to
+  decide what a session should do. `DriverSemanticsTests` holds the claim the README states, over the
+  program wire specification's scenarios; `FUARAN_PROGRAM_SPEC` names the checkout, and the `swift-core`
+  job pins one. To certify against a core that has not landed, run `swift-ci` by hand with `core-ref`.
+
 **Package wiring (conditional).** `Package.swift` detects the staticlib (an explicit
 `FUARAN_RS_STATICLIB_DIR`, else the sibling `../fuaran-rs/target/debug`). When present it adds the
 `FuaranCore` target, makes `FuaranUI` depend on it, sets the `FUARAN_CORE_AVAILABLE` compile flag, and

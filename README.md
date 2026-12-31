@@ -147,6 +147,8 @@ the build is portable to a correctly-configured Swift-on-Windows toolchain.
   sealed model, coverage reported per kind.
 - **C-ABI session binding** — the `FuaranSession` Swift actor over the Rust reference core's native
   staticlib; session tests drive seed → apply-op → re-project end-to-end when the core is linked.
+- **Local dispatch** — `FuaranSession.dispatch` runs one event through the core's bounded program
+  loop with no server; see the conformance claim below.
 
 - **SwiftUI renderer floor + interaction round-trip + server-driven driver** — the exhaustive
   `FuaranNode` dispatch spine, the tone bridge, native §21.1 `ResolvedTheme` lookup
@@ -155,6 +157,34 @@ the build is portable to a correctly-configured Swift-on-Windows toolchain.
   (`Selection < Validation < Pointer < Focus < Availability`), the `FuaranHost` interaction loop, and
   the transport-agnostic driver (SwiftUI legs compile on Apple platforms; the pure layers build
   everywhere).
+
+## Running a control's action locally
+
+```swift
+let session = try FuaranSession(treeJSON: json)
+try await session.setDispatchPolicy(
+  DispatchPolicy(actions: .only(["SetState", "Focus"]), effects: .only(["Focus"])))
+
+let step = try await session.dispatch(nodeId: "toggle", event: "click")
+for effect in step.toPerform { perform(effect) }          // by effect.kind; effect.members
+render(try RenderProjection.decodeNode(await session.resolvedTreeJSON()))
+```
+
+The Rust core interprets the action; this surface names the node and the event and performs the
+effects it is handed. A session that has declared no policy refuses every event. An effect the
+policy declines is still reported, in `step.effects`, with its denial.
+
+> **`FuaranSession` implements the client placement of the bounded path, through the Rust reference
+> core, and reproduces the driver-semantics family of the program wire specification's conformance
+> corpus.** Every scenario the corpus enumerates is driven through `dispatch` and compared step by
+> step: the resolved tree, the client effects byte for byte, the refusal, and, where a scenario
+> names a host policy, the denials.
+
+The claim is `FuaranSession`'s. It does not cover running host-registered handlers, and it says
+nothing about how a host performs an effect. It does not cover `FuaranHost`: a control tapped in
+the SwiftUI renderer still goes through that type's own handling of `SetState` and `Chain`, not
+through `dispatch`. `DriverSemanticsTests` is the check. It needs the linked core and a checkout of
+the specification, beside this repository as `fuaran-program-spec` or named by `FUARAN_PROGRAM_SPEC`.
 
 ## Consuming a live session
 

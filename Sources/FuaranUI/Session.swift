@@ -22,8 +22,9 @@
   /// operation's structured error envelope
   /// (`{"error":{"class","code","message"[,"path"][,"batchIndex"]}}`).
   public struct FuaranError: Error, Equatable, Sendable {
-    /// `"decode"` | `"apply"` when carried by an operation envelope; nil for a
-    /// session-open failure that carried no class.
+    /// `"decode"` | `"apply"` | `"placement"` | `"dispatch"` | `"request"` when
+    /// carried by an operation envelope; nil for a session-open failure that
+    /// carried no class.
     public let errorClass: String?
     public let code: String
     public let message: String
@@ -40,6 +41,103 @@
       self.path = path
       self.batchIndex = batchIndex
     }
+  }
+
+  /// What an event dispatched through ``FuaranSession/dispatch(nodeId:event:payload:)``
+  /// may do. The core refuses every action until a session has declared one.
+  public struct DispatchPolicy: Equatable, Sendable {
+    /// Which members of a closed vocabulary are admitted. The core refuses a
+    /// name it does not know, so a misspelling is an error rather than an action
+    /// that never runs.
+    public enum Admitted: Equatable, Sendable {
+      case all
+      case only([String])
+    }
+
+    /// Where an effect that names a destination may send it.
+    public enum Egress: String, Equatable, Sendable {
+      /// Decline a destination that leaves this origin.
+      case local
+      case any
+    }
+
+    /// The actions that may run, by wire name (`"SetState"`, `"Navigate"`, …).
+    public var actions: Admitted
+    /// The effects THIS HOST PERFORMS, by wire name (`"Focus"`, `"Navigate"`, …).
+    public var effects: Admitted
+    public var egress: Egress
+
+    public init(
+      actions: Admitted = .only([]), effects: Admitted = .only([]), egress: Egress = .local
+    ) {
+      self.actions = actions
+      self.effects = effects
+      self.egress = egress
+    }
+
+    /// The named opt-in to a session that runs and performs everything.
+    public static let permissive = DispatchPolicy(actions: .all, effects: .all, egress: .any)
+  }
+
+  /// A scalar an event carries.
+  public enum EventValue: Equatable, Sendable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+  }
+
+  /// What one admitted event did, as the core reports it.
+  public struct DispatchStep: Equatable, Sendable {
+    /// One effect the step reached.
+    public struct Effect: Equatable, Sendable {
+      /// The effect's own document, byte for byte as the core emitted it.
+      public let document: String
+      /// The same document read: `kind`, and the members that kind carries.
+      public let members: [String: JSON]
+      /// This session's own policy declining the effect, when it did.
+      public let denial: JSON?
+
+      /// Which effect this is (`"Navigate"`, `"Focus"`, `"Confirm"`, …).
+      public var kind: String {
+        if case .string(let kind)? = members["kind"] { return kind }
+        return ""
+      }
+    }
+
+    /// Every effect reached, declined ones included, in order.
+    public let effects: [Effect]
+    /// The `TreeOp`s taking ``FuaranSession/resolvedTreeJSON()`` as it stood
+    /// before the event to what it returns after. They describe the RESOLVED
+    /// tree: never apply them to this session, whose own tree holds bindings.
+    public let delta: [JSON]
+    /// Actions that did nothing, and why.
+    public let diagnostics: [JSON]
+    /// The core's whole response, for a host that journals it.
+    public let document: String
+
+    /// What this host is to do: the effects its policy did not decline.
+    public var toPerform: [Effect] { effects.filter { $0.denial == nil } }
+
+    init(response: String) throws {
+      guard case .object(let root)? = try? JSON.parse(response),
+        case .array(let effects)? = root["effects"],
+        case .array(let delta)? = root["delta"],
+        case .array(let diagnostics)? = root["diagnostics"]
+      else { throw DispatchStep.unreadable }
+      self.effects = try effects.map { entry in
+        guard case .object(let reached) = entry,
+          case .string(let document)? = reached["effect"],
+          case .object(let members)? = try? JSON.parse(document)
+        else { throw DispatchStep.unreadable }
+        return Effect(document: document, members: members, denial: reached["denial"])
+      }
+      self.delta = delta
+      self.diagnostics = diagnostics
+      self.document = response
+    }
+
+    private static let unreadable = FuaranError(
+      code: "INVALID_RESPONSE", message: "the dispatch response is not one this surface reads")
   }
 
   /// A live session over one wire tree, held under the single-owner contract.
@@ -153,6 +251,67 @@
         writeSlot(fuaran_session_set_query, key: name, value: valueJSON))
     }
 
+    // ── Local dispatch (Phase 2131) ────────────────────────────────────────────
+    //
+    // The core holds the behaviour a tree carries as well as its structure, and
+    // runs it: this surface names the node and the event and performs what comes
+    // back. Nothing here reads an action.
+
+    /// Declare what a dispatched event may do, replacing any earlier declaration.
+    public func setDispatchPolicy(_ policy: DispatchPolicy) throws {
+      func encoded(_ admitted: DispatchPolicy.Admitted) -> JSONFragment {
+        switch admitted {
+        case .all: return .string("all")
+        case .only(let names):
+          return .raw("[" + names.map(FuaranSession.quote).joined(separator: ",") + "]")
+        }
+      }
+      try requestVerb(
+        fuaran_session_set_dispatch_policy,
+        object([
+          ("actions", encoded(policy.actions)), ("effects", encoded(policy.effects)),
+          ("egress", .string(policy.egress.rawValue)),
+        ]))
+    }
+
+    /// Run one event through the core's bounded program loop: no server, and no
+    /// interpreter on this side.
+    ///
+    /// Perform ``DispatchStep/toPerform`` and nothing else, then render
+    /// ``resolvedTreeJSON()``. A `Confirm` effect is a question: ask it, then
+    /// dispatch the SAME event with `confirmToken` (the effect's `token`) and
+    /// `confirmAccepted` added to its payload.
+    ///
+    /// An event the core refuses throws a `FuaranError` whose `errorClass` is
+    /// `"dispatch"` (`UnknownNode`, `IllegitimateEvent`, `PayloadOutOfBounds`,
+    /// `DispatchDenied`, `BudgetExceeded`) and leaves the session as it was.
+    @discardableResult
+    public func dispatch(
+      nodeId: String, event: String, payload: [String: EventValue] = [:]
+    ) throws -> DispatchStep {
+      let members = payload.sorted { $0.key < $1.key }.map { key, value -> (String, JSONFragment) in
+        switch value {
+        case .string(let s): return (key, .string(s))
+        case .number(let n): return (key, .raw("\(n)"))
+        case .bool(let b): return (key, .raw(b ? "true" : "false"))
+        }
+      }
+      return try DispatchStep(
+        response: requestVerb(
+          fuaran_session_dispatch,
+          object([
+            ("nodeId", .string(nodeId)), ("event", .string(event)),
+            ("payload", .raw(object(members))),
+          ])))
+    }
+
+    /// The current tree with every binding the bounded loop resolves folded in:
+    /// the tree to render after a dispatch. ``projectResolved()`` folds only
+    /// `Transform`s, so a `State` read there still shows its default.
+    public func resolvedTreeJSON() -> String {
+      FuaranSession.consume(fuaran_session_resolved_tree_json(handle))
+    }
+
     // ── Placement (Phase 833; `move` Phase 1673; the other four Phase 1703) ──
     //
     // The op vocabulary is positionless — InsertChild and MoveNode APPEND, and an
@@ -235,7 +394,7 @@
     /// before any op is emitted.
     @discardableResult
     public func move(source: String, parentId: String, placement: Placement) throws -> String {
-      try placementVerb(
+      try requestVerb(
         fuaran_session_move,
         request(parentId: parentId, placement: placement, extra: [("source", .string(source))]))
     }
@@ -254,7 +413,7 @@
     /// `place` mints and remaps NOTHING, which is what separates it from `paste`.
     @discardableResult
     public func place(childJSON: String, parentId: String, placement: Placement) throws -> String {
-      try placementVerb(
+      try requestVerb(
         fuaran_session_place,
         request(parentId: parentId, placement: placement, extra: [("child", .raw(childJSON))]))
     }
@@ -270,7 +429,7 @@
     /// silently.
     @discardableResult
     public func nudge(target: String, delta: Int) throws -> String {
-      try placementVerb(
+      try requestVerb(
         fuaran_session_nudge,
         object([("target", .string(target)), ("delta", .raw(String(delta)))]))
     }
@@ -290,7 +449,7 @@
     ) throws -> String {
       var extra: [(String, JSONFragment)] = [("source", .string(source))]
       if let idPrefix { extra.append(("idPrefix", .string(idPrefix))) }
-      return try placementVerb(
+      return try requestVerb(
         fuaran_session_duplicate,
         request(parentId: parentId, placement: placement, extra: extra))
     }
@@ -307,12 +466,12 @@
     ) throws -> String {
       var extra: [(String, JSONFragment)] = [("subtree", .raw(subtreeJSON))]
       if let idPrefix { extra.append(("idPrefix", .string(idPrefix))) }
-      return try placementVerb(
+      return try requestVerb(
         fuaran_session_paste,
         request(parentId: parentId, placement: placement, extra: extra))
     }
 
-    // ── Placement boundary helpers ───────────────────────────────────────────
+    // ── Request-document helpers ─────────────────────────────────────────────
 
     /// A member value: either a string this encoder quotes and escapes, or a
     /// caller-supplied JSON document spliced verbatim (a node, or a number).
@@ -374,10 +533,10 @@
       return object(members + extra)
     }
 
-    /// One placement call: marshal the request, read the envelope, throw on a
-    /// refusal, hand back the emitted op.
+    /// One request-document call: marshal it, read the envelope, throw on a
+    /// refusal, hand back the response.
     @discardableResult
-    private func placementVerb(
+    private func requestVerb(
       // As `writeSlot` below: `fn` is an imported C function, captures nothing,
       // and is annotated `@Sendable` so Swift 6 region isolation accepts passing
       // it into the `withUnsafeBufferPointer` closure.
